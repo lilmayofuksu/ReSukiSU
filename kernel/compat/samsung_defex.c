@@ -77,7 +77,9 @@ void ksu_samsung_defex_exit(void)
 #endif
 }
 
-void ksu_samsung_defex_sync_current(void)
+/* __nocfi: calls kallsyms-resolved defex_get_task_creds / defex_set_task_creds;
+ * kCFI rejects those indirect calls otherwise. */
+__nocfi void ksu_samsung_defex_sync_current(void)
 {
 #if defined(CONFIG_KSU_SAMSUNG_DEFEX) && defined(__aarch64__)
 	const struct cred *cred = current_cred();

@@ -52,7 +52,10 @@ static inc_rlimit_ucounts_t inc_rlimit_ucounts_fn;
 static dec_rlimit_ucounts_t dec_rlimit_ucounts_fn;
 #endif
 
-static void samsung_kdp_commit_worker(struct work_struct *work)
+/* __nocfi: calls KDP helpers resolved via kallsyms (prepare_ro_creds,
+ * kdp_assign_pgd, inc/dec_rlimit_ucounts); kCFI rejects those indirect calls
+ * otherwise (Oops - CFI). */
+static __nocfi void samsung_kdp_commit_worker(struct work_struct *work)
 {
     struct samsung_kdp_commit_work *commit_work = container_of(work, struct samsung_kdp_commit_work, work);
     struct task_struct *target = commit_work->target;
@@ -114,7 +117,8 @@ out:
 }
 #endif
 
-void ksu_samsung_kdp_put_cred(const struct cred *cred)
+/* __nocfi: calls kallsyms-resolved kdp_usecount_*_fn (see commit worker). */
+__nocfi void ksu_samsung_kdp_put_cred(const struct cred *cred)
 {
 #if defined(CONFIG_KSU_SAMSUNG_KDP) && defined(__aarch64__)
     struct cred *mutable_cred = (struct cred *)cred;
