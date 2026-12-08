@@ -647,6 +647,7 @@ static bool samsung_context_registered;
 static bool samsung_access_registered;
 static bool samsung_status_registered;
 static bool samsung_setprocattr_registered;
+static bool samsung_setxattr_registered;
 
 static bool samsung_selinux_is_bypassed(void)
 {
@@ -682,6 +683,41 @@ static int samsung_setprocattr(const char *name, void *value, size_t size)
     spin_lock_irqsave(&samsung_selinux_bypass_lock, flags);
     hash_del(&bypass.node);
     spin_unlock_irqrestore(&samsung_selinux_bypass_lock, flags);
+    return ret;
+}
+
+// inode_setxattr mirrors setprocattr: ksu_handle_selinux_inode_setxattr
+// re-invokes the original selinux_inode_setxattr (which the kprobe also sits
+// on), so flag the task mid-call to run the original on re-entry.
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) || defined(KSU_COMPAT_USE_6_3_INODE_SETXAATR)
+static int __nocfi samsung_setxattr(struct mnt_idmap *idmap, struct dentry *dentry, const char *name,
+                                    const void *value, size_t size, int flags)
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) || defined(KSU_COMPAT_USE_5_12_INODE_SETXAATR)
+static int __nocfi samsung_setxattr(struct user_namespace *mnt_userns, struct dentry *dentry, const char *name,
+                                    const void *value, size_t size, int flags)
+#else
+static int __nocfi samsung_setxattr(struct dentry *dentry, const char *name, const void *value, size_t size, int flags)
+#endif
+{
+    struct samsung_selinux_bypass bypass = { .task = current };
+    unsigned long irq_flags;
+    int ret;
+
+    spin_lock_irqsave(&samsung_selinux_bypass_lock, irq_flags);
+    hash_add(samsung_selinux_bypass_tasks, &bypass.node, (unsigned long)current);
+    spin_unlock_irqrestore(&samsung_selinux_bypass_lock, irq_flags);
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) || defined(KSU_COMPAT_USE_6_3_INODE_SETXAATR)
+    ret = ksu_handle_selinux_inode_setxattr(idmap, dentry, name, value, size, flags);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) || defined(KSU_COMPAT_USE_5_12_INODE_SETXAATR)
+    ret = ksu_handle_selinux_inode_setxattr(mnt_userns, dentry, name, value, size, flags);
+#else
+    ret = ksu_handle_selinux_inode_setxattr(dentry, name, value, size, flags);
+#endif
+
+    spin_lock_irqsave(&samsung_selinux_bypass_lock, irq_flags);
+    hash_del(&bypass.node);
+    spin_unlock_irqrestore(&samsung_selinux_bypass_lock, irq_flags);
     return ret;
 }
 
@@ -721,10 +757,20 @@ static int samsung_setprocattr_pre(struct kprobe *probe, struct pt_regs *regs)
     return 1;
 }
 
+static int samsung_setxattr_pre(struct kprobe *probe, struct pt_regs *regs)
+{
+    (void)probe;
+    if (current_uid().val < 10000 || samsung_selinux_is_bypassed())
+        return 0;
+    instruction_pointer_set(regs, (unsigned long)samsung_setxattr);
+    return 1;
+}
+
 static struct kprobe samsung_context_kprobe = { .pre_handler = samsung_context_pre };
 static struct kprobe samsung_access_kprobe = { .pre_handler = samsung_access_pre };
 static struct kprobe samsung_status_kprobe = { .pre_handler = samsung_status_pre };
 static struct kprobe samsung_setprocattr_kprobe = { .pre_handler = samsung_setprocattr_pre };
+static struct kprobe samsung_setxattr_kprobe = { .pre_handler = samsung_setxattr_pre };
 
 static int samsung_register_kprobe(struct kprobe *probe, void *target, bool *registered)
 {
@@ -790,6 +836,7 @@ static void ksu_selinux_hide_unhook()
     int ret;
 #if defined(CONFIG_KSU_SAMSUNG_RKP) && defined(__aarch64__)
     // RKP path installed kprobes, not table patches; tear those down instead.
+    samsung_unregister_kprobe(&samsung_setxattr_kprobe, &samsung_setxattr_registered);
     samsung_unregister_kprobe(&samsung_setprocattr_kprobe, &samsung_setprocattr_registered);
     samsung_unregister_kprobe(&samsung_status_kprobe, &samsung_status_registered);
     samsung_unregister_kprobe(&samsung_access_kprobe, &samsung_access_registered);
@@ -798,6 +845,7 @@ static void ksu_selinux_hide_unhook()
     orig_access_write = NULL;
     orig_sel_open_handle_status = NULL;
     selinux_setprocattr_hook.original = NULL;
+    selinux_inode_setxattr_hook.original = NULL;
     return;
 #endif
     if (orig_context_write) {
@@ -1041,7 +1089,16 @@ static int ksu_selinux_hide_hook(void)
         goto unhook;
     }
 
+#if defined(CONFIG_KSU_SAMSUNG_RKP) && defined(__aarch64__)
+    // Same as setprocattr: the LSM slot is RKP-protected and NO_PATCH_TEXT makes
+    // ksu_lsm_hook() fail with -EFAULT (-14), which aborts the whole feature.
+    // kprobe selinux_inode_setxattr and resolve .original ourselves instead.
+    selinux_inode_setxattr_hook.original = (void *)find_kernel_symbol_exact("selinux_inode_setxattr");
+    ret = samsung_register_kprobe(&samsung_setxattr_kprobe, selinux_inode_setxattr_hook.original,
+                                  &samsung_setxattr_registered);
+#else
     ret = ksu_lsm_hook(&selinux_inode_setxattr_hook);
+#endif
     if (ret) {
         pr_err("selinux_hide: init: selinux_inode_setxattr_hook err: %d\n", ret);
         goto unhook;
