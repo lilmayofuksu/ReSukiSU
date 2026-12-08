@@ -8,6 +8,7 @@
 
 #include "policy/allowlist.h"
 #include "selinux/selinux.h"
+#include "ksu_samsung_kdp.h"
 
 // Tracepoint registration count management
 // == 1: just us
@@ -95,7 +96,13 @@ void ksu_mark_running_process_locked(void)
         } else {
             ksu_clear_task_tracepoint_flag(t);
         }
-        put_cred(cred);
+        // get_task_cred() took a KDP-aware reference via the kernel's exported
+        // helper. put_cred() is a static inline that emits a raw atomic on
+        // cred->usage, which on Samsung KDP lives in hypervisor-protected RO
+        // memory -> synchronous external abort (panic in do_set_app_profile ->
+        // ksu_mark_running_process when a profile for uid 2000/shell is set).
+        // Route the decrement through the KDP-safe helper.
+        ksu_put_cred(cred);
     }
     read_unlock(&tasklist_lock);
 }
