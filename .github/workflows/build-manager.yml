@@ -282,13 +282,25 @@ jobs:
             echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
             echo "SIGN_KEYSTORE_PASSWORD=$PR_KEYSTORE_PASSWORD" >> $GITHUB_ENV
             echo "SIGN_KEY_PASSWORD=$PR_KEY_PASSWORD" >> $GITHUB_ENV
-          else
-            test -n "$PROD_KEYSTORE"
+          elif [ -n "$PROD_KEYSTORE" ]; then
             echo "$PROD_KEYSTORE" | base64 -d > key.jks
             echo "SIGN_KEYSTORE_FILE=key.jks" >> $GITHUB_ENV
             echo "SIGN_KEY_ALIAS=$PROD_KEY_ALIAS" >> $GITHUB_ENV
             echo "SIGN_KEYSTORE_PASSWORD=$PROD_KEYSTORE_PASSWORD" >> $GITHUB_ENV
             echo "SIGN_KEY_PASSWORD=$PROD_KEY_PASSWORD" >> $GITHUB_ENV
+          else
+            # Fork/branch push with no signing secret: self-sign with a throwaway
+            # keystore so the manager still produces an installable (self-signed) APK.
+            echo "::warning::no signing secret available; generating a temporary keystore"
+            TEMP_PASS=$(openssl rand -hex 32)
+            keytool -genkeypair -v -storetype JKS -keystore temp-key.jks \
+              -alias temp-key -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$TEMP_PASS" -keypass "$TEMP_PASS" \
+              -dname "CN=BakaSU CI"
+            echo "SIGN_KEYSTORE_FILE=temp-key.jks" >> $GITHUB_ENV
+            echo "SIGN_KEY_ALIAS=temp-key" >> $GITHUB_ENV
+            echo "SIGN_KEYSTORE_PASSWORD=$TEMP_PASS" >> $GITHUB_ENV
+            echo "SIGN_KEY_PASSWORD=$TEMP_PASS" >> $GITHUB_ENV
           fi
 
       - name: Repack and resign
