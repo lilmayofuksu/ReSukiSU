@@ -27,8 +27,16 @@ jobs:
       keystore_password: ${{ steps.gen.outputs.keystore_password }}
       key_password: ${{ steps.gen.outputs.key_password }}
     steps:
+      - name: Decide signing mode
+        id: cfg
+        # Use a self-signed temp key when there's no production KEYSTORE secret
+        # (PRs and forks). Its cert hash is injected into the LKM below so the
+        # module trusts the manager signed with the same key. (Boolean result
+        # only — the secret value is never exposed.)
+        run: echo "temp=${{ github.event_name == 'pull_request' || secrets.KEYSTORE == '' }}" >> "$GITHUB_OUTPUT"
+
       - name: Generate temporary keystore
-        if: github.event_name == 'pull_request'
+        if: steps.cfg.outputs.temp == 'true'
         id: gen
         run: |
           KEYSTORE_PASSWORD=$(openssl rand -hex 32)
@@ -49,7 +57,7 @@ jobs:
           echo "keystore=$(base64 -w 0 pr-key.jks)" >> $GITHUB_OUTPUT
 
       - name: Extract certificate hash and size
-        if: github.event_name == 'pull_request'
+        if: steps.cfg.outputs.temp == 'true'
         id: extract
         env:
           STORE_PASS: ${{ steps.gen.outputs.keystore_password }}
@@ -141,7 +149,7 @@ jobs:
           fi
 
       - name: Write PR key
-        if: github.event_name == 'pull_request'
+        if: needs.prepare.outputs.keystore != ''
         env:
           PR_KEYSTORE: ${{ needs.prepare.outputs.keystore }}
           PR_KEYSTORE_PASSWORD: ${{ needs.prepare.outputs.keystore_password }}
@@ -271,7 +279,10 @@ jobs:
           PROD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PROD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ -n "$PR_KEYSTORE" ]; then
+            # PR or no-prod-secret push: prepare generated this temp keystore and
+            # its cert hash was injected into the LKM (KSU_EXPECTED_PR_BUILD_*),
+            # so the module trusts the manager signed here — signatures match.
             echo "$PR_KEYSTORE" | base64 -d > pr-key.jks
             echo "SIGN_KEYSTORE_FILE=pr-key.jks" >> $GITHUB_ENV
             echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
@@ -284,18 +295,8 @@ jobs:
             echo "SIGN_KEYSTORE_PASSWORD=$PROD_KEYSTORE_PASSWORD" >> $GITHUB_ENV
             echo "SIGN_KEY_PASSWORD=$PROD_KEY_PASSWORD" >> $GITHUB_ENV
           else
-            # Fork/branch push with no signing secret: self-sign with a throwaway
-            # keystore so the manager still produces an installable (self-signed) APK.
-            echo "::warning::no signing secret available; generating a temporary keystore"
-            TEMP_PASS=$(openssl rand -hex 32)
-            keytool -genkeypair -v -storetype JKS -keystore temp-key.jks \
-              -alias temp-key -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$TEMP_PASS" -keypass "$TEMP_PASS" \
-              -dname "CN=BakaSU CI"
-            echo "SIGN_KEYSTORE_FILE=temp-key.jks" >> $GITHUB_ENV
-            echo "SIGN_KEY_ALIAS=temp-key" >> $GITHUB_ENV
-            echo "SIGN_KEYSTORE_PASSWORD=$TEMP_PASS" >> $GITHUB_ENV
-            echo "SIGN_KEY_PASSWORD=$TEMP_PASS" >> $GITHUB_ENV
+            echo "::error::no signing keystore (prepare produced none and no KEYSTORE secret)"
+            exit 1
           fi
 
       - name: Repack and resign
