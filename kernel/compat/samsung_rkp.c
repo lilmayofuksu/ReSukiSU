@@ -16,7 +16,7 @@
 
 #if defined(CONFIG_KSU_SAMSUNG_RKP) && defined(CONFIG_KRETPROBES) && defined(__aarch64__)
 
-#include "compat_syscall_nr.h"
+#include "compat/syscall_no.h"
 
 // r7 is not involved here; unlike the tracepoint dispatcher this path never
 // rewrites the caller's syscall number to reach us. Instead each hooked entry
@@ -25,7 +25,9 @@
 #define SAMSUNG_RKP_BYPASS_NR (-2)
 
 #ifdef CONFIG_COMPAT
-#define RKP_COMPAT_NR(name) KSU_COMPAT_NR(name)
+// upstream's build-generated accessor (compat/syscall_no.h); expands to the
+// constant __NR_compat32_<name>, usable in the static initializers below.
+#define RKP_COMPAT_NR(name) ksu_get_compat_syscall_no(name)
 #else
 #define RKP_COMPAT_NR(name) (-1)
 #endif
