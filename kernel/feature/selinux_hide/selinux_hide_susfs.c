@@ -67,7 +67,11 @@ static int ksu_selinux_hide_hook(void)
         return 0;
 
 #ifdef CONFIG_KALLSYMS_ALL
-    selinux_write_op = (write_op_fn *)find_kernel_symbol_exact("write_op");
+    // On Clang ThinLTO kernels (Android GKI 6.12) the file-scope static write_op[]
+    // is renamed to write_op.llvm.<hash>, which find_kernel_symbol_exact() misses
+    // (-ENOSYS). Use the variant-aware resolver (handles .llvm./$ suffixes, falls
+    // back to exact), matching selinux_hide.c's selinux_status_lock resolution.
+    selinux_write_op = (write_op_fn *)ksu_resolve_symbol_for_functable_hook("write_op");
 #else
     extern ssize_t (*const write_op[])(struct file *, char *, size_t);
 

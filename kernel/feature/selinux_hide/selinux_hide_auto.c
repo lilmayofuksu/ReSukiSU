@@ -935,7 +935,13 @@ static int ksu_selinux_hide_hook(void)
     }
 
 #ifdef CONFIG_KALLSYMS_ALL
-    selinux_write_op = (write_op_fn *)find_kernel_symbol_exact("write_op");
+    // write_op[] is a file-scope "static const" array in selinuxfs.c. On Clang
+    // ThinLTO kernels (mandatory for Android GKI 6.12) local symbols are renamed
+    // to write_op.llvm.<hash>, which find_kernel_symbol_exact() cannot match ->
+    // the feature failed with -ENOSYS ("no write_op found"). Use the variant-aware
+    // resolver (handles .llvm./$ suffixes, falls back to exact) as already done
+    // for the static selinux_status_lock mutex in selinux_hide.c.
+    selinux_write_op = (write_op_fn *)ksu_resolve_symbol_for_functable_hook("write_op");
 
     cap_capable_fn = (typeof(cap_capable_fn))find_kernel_symbol_exact("cap_capable");
 #ifdef CONFIG_AUDIT
