@@ -331,7 +331,8 @@ jobs:
 
   telegram-bot-api:
     name: Telegram Bot API
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    # Only when a Telegram target is configured (CHAT_ID var); skipped on forks.
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && vars.CHAT_ID != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -368,7 +369,8 @@ jobs:
 
   upload-telegram:
     needs: [repack-manager, telegram-bot-api]
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    # Only when a Telegram target is configured (CHAT_ID var); skipped on forks.
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && vars.CHAT_ID != ''
     runs-on: ubuntu-latest
 
     steps:
