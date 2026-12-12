@@ -110,7 +110,6 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
 
     api(platform(libs.androidx.compose.bom))
-    api(libs.androidx.compose.material3)
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material.icons.extended)
@@ -131,10 +130,7 @@ dependencies {
     api(libs.com.github.topjohnwu.libsu.core)
     implementation(libs.com.github.topjohnwu.libsu.service)
     implementation(libs.com.github.topjohnwu.libsu.io)
-    api(libs.material.kolor)
-    implementation(libs.monet.compat)
-    implementation(libs.material.components)
-    implementation(libs.androidx.palette.ktx)
+    api(libs.material.color.utilities)
     implementation(libs.dev.rikka.rikkax.parcelablelist)
     api(libs.io.coil.kt.coil.compose)
     implementation(libs.me.zhanghai.android.appiconloader)
@@ -149,6 +145,5 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.androidsvg)
     implementation(libs.androidx.webkit)
-    implementation(libs.miuix.nav)
     implementation(libs.lsposed.cxx)
 }

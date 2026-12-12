@@ -50,7 +50,6 @@ class WearBoundaryDetector :
             "$PHONE_COMPONENT_PACKAGE.ZipFileInfo",
             "$PHONE_COMPONENT_PACKAGE.ZipType",
             "org.bakasu.bakasu.ui.component.markdown.DocumentPalette",
-            "org.bakasu.bakasu.ui.component.markdown.LocalDocumentDark",
             "org.bakasu.bakasu.ui.component.markdown.LocalDocumentPalette",
             "org.bakasu.bakasu.ui.component.markdown.LocalDocumentTextScale",
             "org.bakasu.bakasu.ui.component.markdown.rememberDocumentContentState",

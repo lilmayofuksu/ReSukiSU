@@ -29,10 +29,10 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.lazy.transformedHeight
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import java.util.Locale
 import org.bakasu.bakasu.R
+import org.bakasu.bakasu.domain.model.PaletteStyle
 import org.bakasu.bakasu.domain.model.availablePaletteStyles
 import org.bakasu.bakasu.domain.model.supportedAppLocales
 import org.bakasu.bakasu.ui.util.colorSpecLabel

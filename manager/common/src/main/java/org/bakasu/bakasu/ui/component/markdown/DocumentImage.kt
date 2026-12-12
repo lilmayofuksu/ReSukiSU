@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -76,7 +75,6 @@ import okio.source
 import org.bakasu.bakasu.data.module.registry.RegistryUrls
 import org.bakasu.bakasu.data.network.WebResourceRepository
 import org.bakasu.bakasu.domain.model.DocumentPolicy
-import org.bakasu.bakasu.ui.theme.isInDarkTheme
 import org.jsoup.nodes.Element
 import org.koin.compose.koinInject
 import org.xmlpull.v1.XmlPullParser
@@ -136,7 +134,7 @@ internal class DocumentImage internal constructor(
                 )
 
                 null -> if (alt.isNotBlank()) {
-                    val color = LocalDocumentPalette.current?.body?.color ?: MaterialTheme.colorScheme.onSurface
+                    val color = LocalDocumentPalette.current.body.color
                     BasicText(
                         text = alt,
                         modifier = Modifier.clearAndSetSemantics {},
@@ -161,7 +159,7 @@ internal fun rememberDocumentImage(
 ): DocumentImage {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    val dark = LocalDocumentDark.current ?: isInDarkTheme(org.koin.compose.koinInject<org.bakasu.bakasu.ui.theme.ThemeConfig>().forceDarkMode)
+    val dark = LocalDocumentPalette.current.dark
     val policy = LocalDocumentPolicy.current
     val resources = koinInject<WebResourceRepository>()
     val restrictedOrigin = (policy as? DocumentPolicy.SameOrigin)?.origin

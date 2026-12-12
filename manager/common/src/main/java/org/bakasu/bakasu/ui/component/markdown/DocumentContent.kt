@@ -26,10 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,10 +73,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
+import org.bakasu.bakasu.domain.model.DocumentFormat
 import org.bakasu.bakasu.domain.model.DocumentNavigation
 import org.bakasu.bakasu.domain.model.ModuleReadme
 import org.bakasu.bakasu.domain.model.navigation
-import org.bakasu.bakasu.ui.theme.isInDarkTheme
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 
@@ -95,6 +96,24 @@ fun NativeDocumentContent(
         return
     }
     NativeDocumentContent(document, baseUrl, modifier)
+}
+
+@Composable
+fun NativeDocumentContent(
+    document: ModuleReadme,
+    loading: MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+    pendingContent: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalDocumentPolicy provides document.policy) {
+        val parsed = rememberNativeDocument(document.content, document.format == DocumentFormat.MARKDOWN)
+        SideEffect { loading.value = parsed == null }
+        if (parsed == null) {
+            pendingContent()
+            return@CompositionLocalProvider
+        }
+        NativeDocumentContent(parsed, document.baseUrl, modifier)
+    }
 }
 
 @Composable
@@ -174,7 +193,7 @@ internal fun rememberDocumentRenderer(
 ): DocumentRenderer {
     val uriHandler = LocalUriHandler.current
     val scale = LocalDocumentTextScale.current
-    val basePalette = documentPalette()
+    val basePalette = LocalDocumentPalette.current
     val palette = basePalette.copy(
         body = basePalette.body.copy(fontSize = basePalette.body.fontSize * scale, lineHeight = basePalette.body.lineHeight * scale),
         textScale = scale,
@@ -227,27 +246,9 @@ private fun String.toDocumentUri(baseUrl: String?): URI? = runCatching {
 }.getOrNull()
 
 val LocalDocumentTextScale = compositionLocalOf { 1f }
-val LocalDocumentPalette = compositionLocalOf<DocumentPalette?> { null }
-val LocalDocumentDark = compositionLocalOf<Boolean?> { null }
+val LocalDocumentPalette = compositionLocalOf<DocumentPalette> { error("Document palette is required") }
 internal val LocalDocumentPolicy = compositionLocalOf<org.bakasu.bakasu.domain.model.DocumentPolicy> {
     org.bakasu.bakasu.domain.model.DocumentPolicy.PublicHttps()
-}
-
-@Composable
-private fun documentPalette(): DocumentPalette {
-    LocalDocumentPalette.current?.let { return it }
-    val dark = LocalDocumentDark.current ?: isInDarkTheme(org.koin.compose.koinInject<org.bakasu.bakasu.ui.theme.ThemeConfig>().forceDarkMode)
-    return MaterialTheme.colorScheme.run {
-        DocumentPalette(
-            TextStyle(color = onSurface, fontSize = 15.sp, lineHeight = 23.sp),
-            onSurfaceVariant,
-            primary,
-            outlineVariant,
-            surfaceContainerHigh,
-            surfaceContainerLow,
-            dark,
-        )
-    }
 }
 
 @Composable

@@ -39,7 +39,6 @@ import org.koin.compose.koinInject
  */
 
 /** Opens update details on request and enqueues the download after confirmation. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun rememberWearManagerUpdateDialog(update: ManagerUpdateInfo?): DialogHandle {
     val toast = LocalWearToast.current

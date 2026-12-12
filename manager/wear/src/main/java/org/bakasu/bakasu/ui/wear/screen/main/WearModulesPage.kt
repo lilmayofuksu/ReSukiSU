@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -33,8 +34,6 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import com.materialkolor.hct.Hct
-import com.materialkolor.ktx.toColor
-import com.materialkolor.ktx.toHct
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.domain.model.CatalogModule
 import org.bakasu.bakasu.domain.model.InstalledModule
@@ -209,4 +208,7 @@ private fun TransformingLazyColumnItemScope.WearModuleItem(
     }
 }
 
-private fun Color.withoutTint(): Color = Hct.from(0.0, 0.0, toHct().tone).toColor().copy(alpha = alpha)
+private fun Color.withoutTint(): Color {
+    val tone = Hct.fromInt(toArgb()).tone
+    return Color(Hct.from(0.0, 0.0, tone).toInt()).copy(alpha = alpha)
+}

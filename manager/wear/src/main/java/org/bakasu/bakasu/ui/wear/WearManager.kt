@@ -70,7 +70,7 @@ import org.bakasu.bakasu.domain.model.InstalledModule
 import org.bakasu.bakasu.domain.model.LkmSelection
 import org.bakasu.bakasu.domain.usecase.FindModuleUpdateSourceUseCase
 import org.bakasu.bakasu.domain.usecase.ResolveInstalledModuleIconUseCase
-import org.bakasu.bakasu.ui.theme.ThemeConfig
+import org.bakasu.bakasu.ui.theme.SharedThemeConfig
 import org.bakasu.bakasu.ui.util.ActivityResumeEffect
 import org.bakasu.bakasu.ui.util.rememberTemplateImport
 import org.bakasu.bakasu.ui.viewmodel.DynamicManagerOperation
@@ -227,7 +227,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
     val linkTransfer by linkViewModel.transfer.collectAsStateWithLifecycle()
     val linkPermissionRequest by linkViewModel.permissionRequest.collectAsStateWithLifecycle()
     val showLinkLoading = linkLoading && linkTransfer == null && linkPermissionRequest == null
-    val themeConfig = koinInject<ThemeConfig>()
+    val themeConfig = koinInject<SharedThemeConfig>()
     val preferences by preferenceViewModel.state.collectAsStateWithLifecycle()
     var mainTitle by rememberSaveable { mutableIntStateOf(R.string.home) }
     val home by homeViewModel.uiState.collectAsStateWithLifecycle()

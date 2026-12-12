@@ -2,10 +2,10 @@ package org.bakasu.bakasu.ui.util
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import java.util.Locale
 import org.bakasu.bakasu.R
+import org.bakasu.bakasu.domain.model.PaletteStyle
 
 fun Locale.settingTag(): String = when {
     this == Locale.ROOT -> "system"
