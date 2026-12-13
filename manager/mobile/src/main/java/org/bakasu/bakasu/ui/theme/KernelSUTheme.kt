@@ -79,6 +79,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import java.io.File
 import java.io.FileOutputStream
