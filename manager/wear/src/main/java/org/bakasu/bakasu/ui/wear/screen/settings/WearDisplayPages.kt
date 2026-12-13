@@ -1,11 +1,16 @@
 package org.bakasu.bakasu.ui.wear.screen.settings
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,29 +29,48 @@ import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
+import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScrollProgress
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconToggleButton
 import androidx.wear.compose.material3.IconToggleButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.lazy.TransformationSpec
+import androidx.wear.compose.material3.lazy.TransformedContainerPainterScope
 import kotlin.math.roundToInt
 import org.bakasu.bakasu.R
-import org.bakasu.bakasu.ui.theme.BackgroundManager
-import org.bakasu.bakasu.ui.theme.ThemeConfig
+import org.bakasu.bakasu.ui.theme.SharedThemeConfig
+import org.bakasu.bakasu.ui.util.colorSpecLabel
+import org.bakasu.bakasu.ui.util.paletteLabel
 import org.bakasu.bakasu.ui.viewmodel.SettingsUiAction
 import org.bakasu.bakasu.ui.viewmodel.SettingsUiState
 import org.bakasu.bakasu.ui.viewmodel.WearPreference
@@ -56,17 +80,16 @@ import org.bakasu.bakasu.ui.viewmodel.resolvedToastStyle
 import org.bakasu.bakasu.ui.wear.WearRoute
 import org.bakasu.bakasu.ui.wear.WearSelection
 import org.bakasu.bakasu.ui.wear.component.WearActionButton
+import org.bakasu.bakasu.ui.wear.component.WearItemSpacing
 import org.bakasu.bakasu.ui.wear.component.WearList
 import org.bakasu.bakasu.ui.wear.component.WearPageHeader
 import org.bakasu.bakasu.ui.wear.component.WearScaledItem
 import org.bakasu.bakasu.ui.wear.component.WearSectionHeader
 import org.bakasu.bakasu.ui.wear.component.WearSliderCard
-import org.bakasu.bakasu.ui.wear.component.WearTextInputPage
 import org.bakasu.bakasu.ui.wear.component.settings.SegmentedColumn
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsJumpPageWidget
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsSwitchWidget
-import org.bakasu.bakasu.ui.wear.screen.module.colorSpecLabel
-import org.bakasu.bakasu.ui.wear.screen.module.paletteLabel
+import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsTextFieldWidget
 import org.bakasu.bakasu.ui.wear.screen.module.screenShapeLabel
 import org.bakasu.bakasu.ui.wear.screen.module.selectionIcon
 import org.bakasu.bakasu.ui.wear.screen.module.timeDisplayLabel
@@ -85,8 +108,7 @@ internal fun Int.toWearColorHsv() = FloatArray(3).also { android.graphics.Color.
 
 @Composable
 internal fun WearColorPage(state: SettingsUiState, seed: Int, onBack: () -> Unit, onAction: (SettingsUiAction) -> Unit, onOpen: (WearRoute) -> Unit) {
-    val config = koinInject<ThemeConfig>()
-    val backgrounds = koinInject<BackgroundManager>()
+    val config = koinInject<SharedThemeConfig>()
     val resources = LocalResources.current
     val swatches = remember(resources) {
         resources.obtainTypedArray(WearR.array.wear_theme_swatches).run {
@@ -97,53 +119,63 @@ internal fun WearColorPage(state: SettingsUiState, seed: Int, onBack: () -> Unit
             }
         }
     }
+    val round = LocalConfiguration.current.isScreenRound
+    val manualColorExpansion = wearColorExpansion(state.useDynamicColor)
     val hex = seed.toHex()
     Box(Modifier.fillMaxSize()) {
         val columns = 3
-        WearList(onBack = onBack) { spec ->
+        WearList(onBack = onBack, itemSpacing = 0.dp) { spec ->
             item { WearPageHeader(spec, stringResource(R.string.theme_color)) }
             item {
-                WearSettingsSwitchWidget(
-                    spec,
-                    stringResource(R.string.dynamic_color_title),
-                    state.useDynamicColor,
-                    { onAction(SettingsUiAction.SetDynamicColor(it)) },
-                    icon = Icons.Rounded.Palette,
-                    secondaryLabel = stringResource(R.string.dynamic_color_summary),
-                )
-            }
-            SegmentedColumn(listOf(WearSelection.Palette, WearSelection.ColorSpec), { it.name }) { selection ->
-                WearSettingsJumpPageWidget(
-                    spec,
-                    stringResource(if (selection == WearSelection.Palette) R.string.dynamic_palette_style else R.string.dynamic_color_spec),
-                    { onOpen(WearRoute.Selection(selection)) },
-                    icon = Icons.Rounded.Palette,
-                    description = if (selection == WearSelection.Palette) paletteLabel(state.dynamicPaletteStyle) else colorSpecLabel(state.dynamicColorSpec),
-                )
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                item {
+                ColorPageItem(spec) { itemSpec ->
                     WearSettingsSwitchWidget(
-                        spec,
-                        stringResource(R.string.settings_custom_enable_high_contrast),
-                        config.isHighContrastMode,
-                        backgrounds::saveEnableHighContrastMode,
-                        icon = Icons.Rounded.Contrast,
-                        secondaryLabel = stringResource(R.string.settings_custom_enable_high_contrast_summary),
+                        itemSpec,
+                        stringResource(R.string.dynamic_color_title),
+                        state.useDynamicColor,
+                        { onAction(SettingsUiAction.SetDynamicColor(it)) },
+                        icon = Icons.Rounded.Palette,
+                        secondaryLabel = stringResource(R.string.dynamic_color_summary),
                     )
                 }
             }
-            if (!state.useDynamicColor) {
-                item { WearSectionHeader(spec, stringResource(R.string.choose_theme_color)) }
+            SegmentedColumn(listOf(WearSelection.Palette, WearSelection.ColorSpec), { it.name }) { selection ->
+                ColorPageItem(spec) { itemSpec ->
+                    WearSettingsJumpPageWidget(
+                        itemSpec,
+                        stringResource(if (selection == WearSelection.Palette) R.string.dynamic_palette_style else R.string.dynamic_color_spec),
+                        { onOpen(WearRoute.Selection(selection)) },
+                        icon = Icons.Rounded.Palette,
+                        description = if (selection == WearSelection.Palette) paletteLabel(state.dynamicPaletteStyle) else colorSpecLabel(state.dynamicColorSpec),
+                    )
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                item {
+                    ColorPageItem(spec) { itemSpec ->
+                        WearSettingsSwitchWidget(
+                            itemSpec,
+                            stringResource(R.string.settings_custom_enable_high_contrast),
+                            config.isHighContrastMode,
+                            { onAction(SettingsUiAction.SetHighContrast(it)) },
+                            icon = Icons.Rounded.Contrast,
+                            secondaryLabel = stringResource(R.string.settings_custom_enable_high_contrast_summary),
+                        )
+                    }
+                }
+            }
+            if (manualColorExpansion > 0f) {
+                item(key = "manual-color-header") { ColorPageItem(spec, manualColorExpansion) { itemSpec -> WearSectionHeader(itemSpec, stringResource(R.string.choose_theme_color)) } }
                 swatches.chunked(columns).forEachIndexed { index, row ->
                     item(key = "swatches-$index") {
-                        WearScaledItem(spec) {
-                            Row(Modifier.fillMaxWidth()) {
-                                row.forEach { value ->
-                                    Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                                        ColorSwatch(Color(value), !state.useDynamicColor && config.seedColor == Color(value).toArgb()) {
-                                            onAction(SettingsUiAction.SetDynamicColor(false))
-                                            onAction(SettingsUiAction.SetThemeColor(Color(value).toArgb()))
+                        ColorPageItem(spec, manualColorExpansion) { itemSpec ->
+                            WearScaledItem(itemSpec) {
+                                Row(Modifier.fillMaxWidth()) {
+                                    row.forEach { value ->
+                                        Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                                            ColorSwatch(Color(value), !state.useDynamicColor && config.seedColor == Color(value).toArgb()) {
+                                                onAction(SettingsUiAction.SetDynamicColor(false))
+                                                onAction(SettingsUiAction.SetThemeColor(Color(value).toArgb()))
+                                            }
                                         }
                                     }
                                 }
@@ -151,10 +183,85 @@ internal fun WearColorPage(state: SettingsUiState, seed: Int, onBack: () -> Unit
                         }
                     }
                 }
-                item { WearSectionHeader(spec, stringResource(WearR.string.wear_custom_color)) }
-                item { HexColorButton(spec, hex) { onOpen(WearRoute.CustomColor) } }
+                item(key = "custom-color-header") { ColorPageItem(spec, manualColorExpansion) { itemSpec -> WearSectionHeader(itemSpec, stringResource(WearR.string.wear_custom_color)) } }
+                item(key = "custom-color") { ColorPageItem(spec, manualColorExpansion) { itemSpec -> HexColorButton(itemSpec, hex) { onOpen(WearRoute.CustomColor) } } }
             }
+            if (!round) item(key = "color-footer-gap") { Spacer(Modifier.height(WearItemSpacing)) }
         }
+    }
+}
+
+@Composable
+internal fun wearColorExpansion(useDynamicColor: Boolean, reduceMotion: Boolean = LocalReduceMotion.current): Float {
+    val expansion by animateFloatAsState(
+        targetValue = if (useDynamicColor) 0f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(240),
+        label = "wear-manual-color-expansion",
+    )
+    return expansion
+}
+
+/** Animate drawing and list occupancy together while retaining full-content scroll coordinates. */
+@Composable
+private fun TransformingLazyColumnItemScope.ColorPageItem(
+    spec: TransformationSpec,
+    expansion: Float = 1f,
+    content: @Composable (TransformationSpec) -> Unit,
+) {
+    val spacing = with(LocalDensity.current) { WearItemSpacing.roundToPx() }
+    val reduceMotion = LocalReduceMotion.current
+    val transformation = remember(spec, spacing) { ColorItemTransformation(spec, spacing) }
+    Layout(
+        content = { content(transformation) },
+        modifier = Modifier.transformedHeight { height, scrollProgress ->
+            transformation.revealedHeight(height, scrollProgress, expansion)
+        }.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding).graphicsLayer {
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleY = expansion
+            alpha = expansion
+            clip = !reduceMotion
+            val revealedHeight = transformation.revealedHeight(size.height.roundToInt(), scrollProgress, expansion) / expansion
+            shape = object : Shape {
+                override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rectangle(Rect(0f, 0f, size.width, revealedHeight))
+            }
+        },
+    ) { measurables, constraints ->
+        val placeable = measurables.single().measure(constraints)
+        transformation.contentHeight = placeable.height
+        layout(placeable.width, placeable.height + spacing) {
+            placeable.placeRelative(0, spacing)
+        }
+    }
+}
+
+private class ColorItemTransformation(private val spec: TransformationSpec, private val spacing: Int) : TransformationSpec by spec {
+    var contentHeight = 0
+
+    fun contentProgress(progress: TransformingLazyColumnItemScrollProgress): TransformingLazyColumnItemScrollProgress {
+        if (progress.isUnspecified) return progress
+        val spacingFraction = (progress.bottomOffsetFraction - progress.topOffsetFraction) * spacing / (contentHeight + spacing)
+        return TransformingLazyColumnItemScrollProgress(progress.topOffsetFraction + spacingFraction, progress.bottomOffsetFraction)
+    }
+
+    fun revealedHeight(height: Int, progress: TransformingLazyColumnItemScrollProgress, expansion: Float): Int = (getTransformedHeight(height - spacing, progress) * expansion).roundToInt() + (spacing * expansion).roundToInt()
+
+    override fun getTransformedHeight(measuredHeight: Int, scrollProgress: TransformingLazyColumnItemScrollProgress): Int = spec.getTransformedHeight(measuredHeight, contentProgress(scrollProgress))
+
+    override fun GraphicsLayerScope.applyContainerTransformation(scrollProgress: TransformingLazyColumnItemScrollProgress) {
+        with(spec) { applyContainerTransformation(contentProgress(scrollProgress)) }
+    }
+
+    override fun GraphicsLayerScope.applyContentTransformation(scrollProgress: TransformingLazyColumnItemScrollProgress) {
+        with(spec) { applyContentTransformation(contentProgress(scrollProgress)) }
+    }
+
+    override fun TransformedContainerPainterScope.createTransformedContainerPainter(painter: Painter, shape: Shape, border: BorderStroke?): Painter {
+        val originalScope = this
+        val contentScope = object : TransformedContainerPainterScope by originalScope {
+            override val DrawScope.scrollProgress: TransformingLazyColumnItemScrollProgress
+                get() = contentProgress(with(originalScope) { scrollProgress })
+        }
+        return with(spec) { with(contentScope) { createTransformedContainerPainter(painter, shape, border) } }
     }
 }
 
@@ -325,34 +432,41 @@ internal fun WearCustomColorPage(
     hsv: FloatArray,
     state: SettingsUiState,
     onHsvChange: (FloatArray) -> Unit,
-    onEditHex: (String) -> Unit,
     onAction: (SettingsUiAction) -> Unit,
     onBack: () -> Unit,
 ) {
     val (hue, saturation, brightness) = hsv
     val color = android.graphics.Color.HSVToColor(hsv)
-    val hex = color.toHex()
+    var hex by rememberSaveable { mutableStateOf(color.toHex()) }
+    val hexPattern = remember { Regex("#?[0-9a-fA-F]{6}") }
+    val valid = hex.trim().matches(hexPattern)
+    fun updateSlider(value: FloatArray) {
+        hex = android.graphics.Color.HSVToColor(value).toHex()
+        onHsvChange(value)
+    }
     WearList(
         onBack = onBack,
         onConfirm = { onAction(SettingsUiAction.ApplyWearThemeColor(color)) },
         confirmLabel = stringResource(R.string.confirm),
-        confirmEnabled = !state.applyingThemeColor,
+        confirmEnabled = valid && !state.applyingThemeColor,
     ) { spec ->
         item { WearPageHeader(spec, stringResource(WearR.string.wear_custom_color)) }
-        item { HexColorButton(spec, hex) { onEditHex(hex) } }
-        item { WearSliderCard(spec, Icons.Rounded.Palette, stringResource(WearR.string.wear_color_hue), "${hue.roundToInt()}°", hue, { onHsvChange(floatArrayOf(it, saturation, brightness)) }, 0f..360f, 359) }
-        item { WearSliderCard(spec, Icons.Rounded.Opacity, stringResource(WearR.string.wear_color_saturation), "${(saturation * 100).roundToInt()}%", saturation, { onHsvChange(floatArrayOf(hue, it, brightness)) }, 0f..1f, 99) }
-        item { WearSliderCard(spec, Icons.Rounded.LightMode, stringResource(WearR.string.wear_color_brightness), "${(brightness * 100).roundToInt()}%", brightness, { onHsvChange(floatArrayOf(hue, saturation, it)) }, 0f..1f, 99) }
-    }
-}
-
-@Composable
-internal fun WearColorHexPage(initial: String, onSubmit: (FloatArray) -> Unit) {
-    WearTextInputPage(
-        stringResource(WearR.string.wear_color_hex),
-        initial,
-        canSubmit = { it.trim().removePrefix("#").matches(Regex("[0-9a-fA-F]{6}")) },
-    ) {
-        onSubmit(("#" + it.trim().removePrefix("#")).toColorInt().toWearColorHsv())
+        item {
+            WearSettingsTextFieldWidget(
+                spec,
+                stringResource(WearR.string.wear_color_hex),
+                hex,
+                {
+                    hex = it
+                    val input = it.trim()
+                    if (input.matches(hexPattern)) onHsvChange(("#" + input.removePrefix("#")).toColorInt().toWearColorHsv())
+                },
+                iconContent = { Box(Modifier.size(ButtonDefaults.IconSize).background(Color(color), CircleShape)) },
+                isError = !valid,
+            )
+        }
+        item { WearSliderCard(spec, Icons.Rounded.Palette, stringResource(WearR.string.wear_color_hue), "${hue.roundToInt()}°", hue, { updateSlider(floatArrayOf(it, saturation, brightness)) }, 0f..360f, 359) }
+        item { WearSliderCard(spec, Icons.Rounded.Opacity, stringResource(WearR.string.wear_color_saturation), "${(saturation * 100).roundToInt()}%", saturation, { updateSlider(floatArrayOf(hue, it, brightness)) }, 0f..1f, 99) }
+        item { WearSliderCard(spec, Icons.Rounded.LightMode, stringResource(WearR.string.wear_color_brightness), "${(brightness * 100).roundToInt()}%", brightness, { updateSlider(floatArrayOf(hue, saturation, it)) }, 0f..1f, 99) }
     }
 }

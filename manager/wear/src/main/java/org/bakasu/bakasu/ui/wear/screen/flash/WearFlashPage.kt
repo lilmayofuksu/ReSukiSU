@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.domain.model.FlashOperation
+import org.bakasu.bakasu.domain.usecase.IsLateLoadModeUseCase
 import org.bakasu.bakasu.domain.usecase.IsModuleUriAccessibleUseCase
 import org.bakasu.bakasu.domain.usecase.TakeModuleUriPermissionUseCase
 import org.bakasu.bakasu.ui.viewmodel.FlashUiAction
@@ -43,6 +44,16 @@ import org.koin.compose.viewmodel.koinViewModel
 /** Runs [operation] through [FlashViewModel] and calls [onInstalled] after success. */
 @Composable
 internal fun WearFlashPage(operation: FlashOperation, onBack: () -> Unit, onInstalled: () -> Unit) {
+    val isLateLoadMode = koinInject<IsLateLoadModeUseCase>()
+    var flashEnabled by rememberSaveable { mutableStateOf(false) }
+    if (operation is FlashOperation.Boot && isLateLoadMode() && !flashEnabled) {
+        WearJailbreakFlashWarningDialog(
+            onConfirm = { flashEnabled = true },
+            onDismiss = onBack,
+        )
+        return
+    }
+
     val viewModel = koinViewModel<FlashViewModel>()
     val isUriAccessible = koinInject<IsModuleUriAccessibleUseCase>()
     val takeUriPermission = koinInject<TakeModuleUriPermissionUseCase>()

@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -121,7 +122,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.kyant.capsule.ContinuousRoundedRectangle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -1009,7 +1012,7 @@ private fun ModuleList(
 
             items(
                 items = uiState.moduleList,
-                key = { "module-$it.id" },
+                key = { it.id },
             ) { module ->
                 ModuleItem(
                     viewModel = viewModel,
@@ -1102,7 +1105,12 @@ private fun ModuleList(
                                 .background(Color.White),
                         )
                         Image(
-                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                            painter = rememberDrawablePainter(
+                                drawable = ContextCompat.getDrawable(
+                                    LocalContext.current,
+                                    R.mipmap.ic_launcher,
+                                ),
+                            ),
                             contentDescription = null,
                             contentScale = FixedScale(1.5f),
                         )
@@ -1309,6 +1317,7 @@ fun ModuleItem(
                 .run {
                     if (module.hasActionScript || module.hasWebUi) {
                         combinedClickable(
+                            enabled = (!module.remove && isEnabled),
                             onClick = {
                                 if (module.hasWebUi) {
                                     onClick(module)
@@ -1486,106 +1495,97 @@ fun ModuleItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (module.hasActionScript) {
-                    Surface(
-                        modifier = Modifier
-                            .padding(vertical = 5.dp)
-                            .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
-                            .clip(ButtonDefaults.filledTonalShape)
-                            .combinedClickable(
-                                onClick = {
-                                    navigator.push(Route.ExecuteModuleAction(module.dirId, false))
-                                    viewModel.dispatch(ModuleUiAction.MarkNeedRefresh)
-                                },
-                                onLongClick = {
-                                    onModuleAddShortcut(module, ShortcutType.Action)
-                                },
-                            ),
-                        color =
-                            if (!module.remove && isEnabled) {
-                                ButtonDefaults.filledTonalButtonColors().containerColor
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors().disabledContainerColor
-                            },
-                        contentColor = if (!module.remove && isEnabled) {
-                            ButtonDefaults.filledTonalButtonColors().contentColor
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors().disabledContentColor
-                        },
+                    AnimatedVisibility(
+                        visible = !module.remove && isEnabled,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
                     ) {
-                        Icon(
+                        Surface(
                             modifier = Modifier
-                                .size(20.dp)
-                                .padding(12.dp, 7.dp, 12.dp, 7.dp),
-                            imageVector = Icons.TwoTone.PlayArrow,
-                            contentDescription = null,
-                        )
+                                .padding(vertical = 5.dp)
+                                .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
+                                .clip(ButtonDefaults.filledTonalShape)
+                                .combinedClickable(
+                                    onClick = {
+                                        navigator.push(Route.ExecuteModuleAction(module.dirId, false))
+                                        viewModel.dispatch(ModuleUiAction.MarkNeedRefresh)
+                                    },
+                                    onLongClick = {
+                                        onModuleAddShortcut(module, ShortcutType.Action)
+                                    },
+                                ),
+                            color = ButtonDefaults.filledTonalButtonColors().containerColor,
+                            contentColor = ButtonDefaults.filledTonalButtonColors().contentColor,
+                        ) {
+                            Icon(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .padding(12.dp, 7.dp, 12.dp, 7.dp),
+                                imageVector = Icons.TwoTone.PlayArrow,
+                                contentDescription = null,
+                            )
+                        }
                     }
                 }
 
                 if (module.hasWebUi) {
-                    Surface(
-                        modifier = Modifier
-                            .padding(vertical = 5.dp)
-                            .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
-                            .clip(ButtonDefaults.filledTonalShape)
-                            .combinedClickable(
-                                onClick = { onClick(module) },
-                                onLongClick = {
-                                    onModuleAddShortcut(module, ShortcutType.WebUI)
-                                },
-                            ),
-                        color =
-                            if (!module.remove && isEnabled) {
-                                ButtonDefaults.filledTonalButtonColors().containerColor
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors().disabledContainerColor
-                            },
-                        contentColor = if (!module.remove && isEnabled) {
-                            ButtonDefaults.filledTonalButtonColors().contentColor
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors().disabledContentColor
-                        },
+                    AnimatedVisibility(
+                        visible = !module.remove && isEnabled,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
                     ) {
-                        Icon(
+                        Surface(
                             modifier = Modifier
-                                .size(20.dp)
-                                .padding(12.dp, 7.dp, 12.dp, 7.dp),
-                            imageVector = Icons.AutoMirrored.TwoTone.Wysiwyg,
-                            contentDescription = null,
-                        )
+                                .padding(vertical = 5.dp)
+                                .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
+                                .clip(ButtonDefaults.filledTonalShape)
+                                .combinedClickable(
+                                    onClick = { onClick(module) },
+                                    onLongClick = {
+                                        onModuleAddShortcut(module, ShortcutType.WebUI)
+                                    },
+                                ),
+                            color = ButtonDefaults.filledTonalButtonColors().containerColor,
+                            contentColor = ButtonDefaults.filledTonalButtonColors().contentColor,
+                        ) {
+                            Icon(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .padding(12.dp, 7.dp, 12.dp, 7.dp),
+                                imageVector = Icons.AutoMirrored.TwoTone.Wysiwyg,
+                                contentDescription = null,
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.weight(1f, true))
 
                 if (updateUrl.isNotEmpty()) {
-                    Surface(
-                        modifier = Modifier
-                            .padding(vertical = 5.dp)
-                            .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
-                            .clip(ButtonDefaults.filledTonalShape)
-                            .clickable {
-                                onUpdate(module)
-                            },
-                        color =
-                            if (!module.remove) {
-                                ButtonDefaults.filledTonalButtonColors().containerColor
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors().disabledContainerColor
-                            },
-                        contentColor = if (!module.remove) {
-                            ButtonDefaults.filledTonalButtonColors().contentColor
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors().disabledContentColor
-                        },
+                    AnimatedVisibility(
+                        visible = !module.remove,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
                     ) {
-                        Icon(
+                        Surface(
                             modifier = Modifier
-                                .size(20.dp)
-                                .padding(12.dp, 7.dp, 12.dp, 7.dp),
-                            imageVector = Icons.TwoTone.Download,
-                            contentDescription = null,
-                        )
+                                .padding(vertical = 5.dp)
+                                .defaultMinSize(minWidth = 52.dp, minHeight = 32.dp)
+                                .clip(ButtonDefaults.filledTonalShape)
+                                .clickable {
+                                    onUpdate(module)
+                                },
+                            color = ButtonDefaults.filledTonalButtonColors().containerColor,
+                            contentColor = ButtonDefaults.filledTonalButtonColors().contentColor,
+                        ) {
+                            Icon(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .padding(12.dp, 7.dp, 12.dp, 7.dp),
+                                imageVector = Icons.TwoTone.Download,
+                                contentDescription = null,
+                            )
+                        }
                     }
                 }
 
@@ -1597,17 +1597,8 @@ fun ModuleItem(
                         .clickable {
                             onUninstallClicked(module)
                         },
-                    color =
-                        if (!module.remove) {
-                            ButtonDefaults.filledTonalButtonColors().containerColor
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors().disabledContainerColor
-                        },
-                    contentColor = if (!module.remove) {
-                        ButtonDefaults.filledTonalButtonColors().contentColor
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors().disabledContentColor
-                    },
+                    color = ButtonDefaults.filledTonalButtonColors().containerColor,
+                    contentColor = ButtonDefaults.filledTonalButtonColors().contentColor,
                 ) {
                     if (!module.remove) {
                         Icon(

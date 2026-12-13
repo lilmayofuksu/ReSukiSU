@@ -2,15 +2,25 @@ package org.bakasu.bakasu.ui.wear
 
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
+import org.bakasu.bakasu.R
+import org.bakasu.bakasu.domain.model.ModuleShortcutType
 
 @Serializable
 enum class WearSettingsCategory { General, Security, Advanced }
 
 @Serializable
-enum class WearOperationsPage { Home, SuperUser, Modules, Logs, Repository, DynamicManagerApps, Umount, Templates, TemplateChoice }
+enum class WearOperationsPage { Home, SuperUser, Modules, Logs, Repository, DynamicManagerApps, Umount, Templates, TemplateChoice, SuSFS, SuSFSSection, SuSFSAdd, SuSFSUidFilter }
 
 @Serializable
 enum class WearSelection { PickerMode, LinkMode, ScreenShape, Language, SuCompat, Palette, ColorSpec, TimeDisplay, ToastDisplay }
+
+@Serializable
+enum class WearProfileChoice(val label: Int) {
+    Groups(R.string.profile_groups),
+    Capabilities(R.string.profile_capabilities),
+    Namespace(R.string.profile_namespace),
+    Flags(R.string.profile_flags),
+}
 
 @Serializable
 sealed interface WearRoute : NavKey {
@@ -18,7 +28,7 @@ sealed interface WearRoute : NavKey {
     data object Main : WearRoute
 
     @Serializable
-    data class Operations(val page: WearOperationsPage) : WearRoute
+    data class Operations(val page: WearOperationsPage, val susfsSection: String = "") : WearRoute
 
     @Serializable
     data class Module(val id: String) :
@@ -27,6 +37,11 @@ sealed interface WearRoute : NavKey {
 
     @Serializable
     data class ModuleAction(val id: String) :
+        WearRoute,
+        NeedsRoot
+
+    @Serializable
+    data class ModuleShortcutAdd(val id: String, val type: ModuleShortcutType = ModuleShortcutType.Action) :
         WearRoute,
         NeedsRoot
 
@@ -122,11 +137,6 @@ sealed interface WearRoute : NavKey {
         NeedsRoot
 
     @Serializable
-    data class AppActions(val uid: Int, val packageName: String) :
-        WearRoute,
-        NeedsRoot
-
-    @Serializable
     data class AppProfileMode(val uid: Int, val packageName: String) :
         WearRoute,
         NeedsRoot
@@ -199,9 +209,6 @@ sealed interface WearRoute : NavKey {
     data object CustomColor : WearRoute
 
     @Serializable
-    data class ColorHex(val initial: String) : WearRoute
-
-    @Serializable
     data object Dpi : WearRoute
 
     @Serializable
@@ -231,13 +238,10 @@ sealed interface WearRoute : NavKey {
     data object DynamicManagerApps : WearRoute, DynamicManagerRoute
 
     @Serializable
-    data object DynamicManagerSize : WearRoute, DynamicManagerRoute
-
-    @Serializable
-    data object DynamicManagerHash : WearRoute, DynamicManagerRoute
-
-    @Serializable
     data object DynamicManagerSearch : WearRoute, DynamicManagerRoute
+
+    @Serializable
+    data object DynamicManagerSearchResults : WearRoute, DynamicManagerRoute
 
     @Serializable
     data object Umount : WearRoute, NeedsRoot
@@ -309,25 +313,10 @@ sealed interface WearRoute : NavKey {
     data object ProfileFields : SubPage
 
     @Serializable
-    data class ProfileField(val field: Int) : SubPage
-
-    @Serializable
-    data class TemplateField(val field: Int) : SubPage
-
-    @Serializable
-    data object RepositoryUrl : SubPage
+    data class ProfileChoice(val choice: WearProfileChoice) : SubPage
 
     @Serializable
     data object RepositoryApi : SubPage
-
-    @Serializable
-    data object RepositoryName : SubPage
-
-    @Serializable
-    data object UmountPath : SubPage
-
-    @Serializable
-    data object UmountFlags : SubPage
 
     @Serializable
     data object LkmPartition : SubPage
@@ -351,6 +340,9 @@ sealed interface WearRoute : NavKey {
     data class SuSFSDetail(val section: String, val path: String) : SubPage
 
     @Serializable
+    data class SuSFSUidFilter(val filter: String) : SubPage
+
+    @Serializable
     data object SuSFSUname : SubPage
 
     @Serializable
@@ -360,12 +352,6 @@ sealed interface WearRoute : NavKey {
     data object SuSFSCmdline : SubPage
 
     @Serializable
-    data class SuSFSStandardField(val field: String) : SubPage
-
-    @Serializable
-    data class SuSFSEntryField(val index: Int) : SubPage
-
-    @Serializable
     data class SuSFSEntryChoice(val choice: String) : SubPage
 
     @Serializable
@@ -373,24 +359,12 @@ sealed interface WearRoute : NavKey {
 
     @Serializable
     data object OperationLog : SubPage
-
-    @Serializable
-    data object FilePicker : SubPage
-
-    @Serializable
-    data object FileName : SubPage
-
-    @Serializable
-    data object WebUI : SubPage
-
-    @Serializable
-    data class WebPrompt(val message: String, val defaultValue: String) : SubPage
 }
 
 /** A destination that needs a full-featured root manager; it closes when root goes away. */
 interface NeedsRoot
 
-/** Destinations sharing the dynamic manager model and manual configuration draft. */
+/** Destinations sharing the dynamic manager model. */
 interface DynamicManagerRoute : NeedsRoot
 
 val WearRoute.needsRoot: Boolean

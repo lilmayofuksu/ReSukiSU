@@ -1,6 +1,8 @@
 package org.bakasu.bakasu.ui.wear.component
 
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.MarqueeDefaults
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,14 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +36,9 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /**
  * @author Hanhan_awa
@@ -52,6 +58,7 @@ fun TransformingLazyColumnItemScope.WearChip(
     headlineBadges: List<String> = emptyList(),
     secondaryLabelStyle: TextStyle? = null,
     marqueeHeadline: Boolean = false,
+    marqueeSecondaryLabel: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val labelLines = if (secondaryLabel != null) {
@@ -116,13 +123,12 @@ fun TransformingLazyColumnItemScope.WearChip(
             Column(Modifier.weight(1f)) {
                 WearChipHeadline(label, labelLines, centered, headlineBadges, content, MaterialTheme.typography.labelMedium, marqueeHeadline = marqueeHeadline)
                 if (secondaryLabel != null) {
-                    Text(
-                        secondaryLabel,
-                        color = secondaryContent,
-                        style = secondaryLabelStyle ?: MaterialTheme.typography.labelSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val style = secondaryLabelStyle ?: MaterialTheme.typography.labelSmall
+                    if (marqueeSecondaryLabel) {
+                        WearAutoMarqueeText(secondaryLabel, color = secondaryContent, style = style, maxLines = 2)
+                    } else {
+                        Text(secondaryLabel, color = secondaryContent, style = style, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -142,20 +148,57 @@ private fun WearChipHeadline(
 ) {
     if (marqueeHeadline) {
         val reduceMotion = LocalReduceMotion.current
-        Box(Modifier.fillMaxWidth().clipToBounds()) {
-            Row(
-                modifier = if (reduceMotion) Modifier.wrapContentWidth(unbounded = true, align = Alignment.Start) else Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        val badgeScroll = rememberScrollState()
+        val scrollRange = badgeScroll.maxValue
+        val velocity = with(LocalDensity.current) { MarqueeDefaults.Velocity.toPx() }
+        // Ping-pong the badges only: pause 1 s at each end, then scroll back. The label stays put.
+        LaunchedEffect(badges, scrollRange, velocity, reduceMotion) {
+            if (reduceMotion || scrollRange <= 0 || scrollRange == Int.MAX_VALUE) return@LaunchedEffect
+            val animation = tween<Float>(
+                (scrollRange / velocity * 1000).roundToInt().coerceAtLeast(1),
+                easing = LinearEasing,
+            )
+            badgeScroll.scrollTo(0)
+            while (isActive) {
+                delay(1000)
+                badgeScroll.animateScrollTo(scrollRange, animation)
+                delay(1000)
+                badgeScroll.animateScrollTo(0, animation)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                color = contentColor,
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (badges.isEmpty()) return@Row
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clipToBounds()
+                    .then(if (scrollRange > 0 && !reduceMotion) Modifier.marqueeEdgeFade() else Modifier),
             ) {
-                Text(label, color = contentColor, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-                badges.forEach { badge ->
-                    WearBadge(
-                        badge,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f),
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        horizontalPadding = 2.dp,
-                    )
+                Row(
+                    modifier = Modifier.horizontalScroll(badgeScroll, enabled = false),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    badges.forEach { badge ->
+                        WearBadge(
+                            badge,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            horizontalPadding = 2.dp,
+                        )
+                    }
                 }
             }
         }

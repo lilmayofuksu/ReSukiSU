@@ -14,9 +14,13 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.SwapVert
@@ -29,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
@@ -52,6 +55,8 @@ import org.bakasu.bakasu.ui.wear.component.settings.LazySegmentedColumn
 import org.bakasu.bakasu.ui.wear.component.settings.SegmentedColumn
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsJumpPageWidget
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsSwitchWidget
+import org.bakasu.bakasu.ui.wear.screen.susfs.WearSuSFSPanelAction
+import org.bakasu.bakasu.ui.wear.screen.susfs.suSFSPanelActions
 import org.bakasu.bakasu.wear.R as WearR
 
 /**
@@ -64,22 +69,50 @@ internal fun WearOperationsPanel(
     page: WearOperationsPage,
     onBack: () -> Unit,
     onOpen: (WearRoute) -> Unit,
-    onSearch: () -> Unit,
-    onInstall: () -> Unit,
-    rootAvailable: Boolean,
-    fullFeatured: Boolean,
-    susfsAvailable: Boolean,
-    onReboot: (String) -> Unit,
+    onSearch: () -> Unit = {},
+    onInstall: () -> Unit = {},
+    rootAvailable: Boolean = false,
+    fullFeatured: Boolean = false,
+    susfsAvailable: Boolean = false,
+    onReboot: (String) -> Unit = {},
     onClosing: () -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     isRefreshing: Boolean = false,
     onImportTemplates: () -> Unit = {},
     onExportTemplates: () -> Unit = {},
+    susfsSection: String = "",
+    isBusy: Boolean = false,
+    onExportConfig: () -> Unit = {},
+    onImportConfig: () -> Unit = {},
+    onRestoreConfig: () -> Unit = {},
+    onImportEntries: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
 ) {
-    var refreshRequested by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val rebootMethods = wearRebootMethods()
     val moduleRepoLabel = stringResource(R.string.module_repo)
+    val importEntriesAction = WearIconAction(Icons.Rounded.FileOpen, stringResource(R.string.susfs_entry_import_from_file), onImportEntries)
+    val closeBeforeAction = page in listOf(WearOperationsPage.SuSFS, WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd, WearOperationsPage.SuSFSUidFilter)
+    val refreshAction = onRefresh?.let {
+        WearIconAction(Icons.Rounded.Refresh, stringResource(WearR.string.wear_refresh), it, enabled = !isRefreshing)
+    }
     val actions = when (page) {
+        WearOperationsPage.SuSFS -> listOf(
+            WearIconAction(Icons.Rounded.Save, stringResource(R.string.susfs_backup_export), onExportConfig),
+            WearIconAction(Icons.Rounded.History, stringResource(R.string.susfs_backup_import), onImportConfig),
+            WearIconAction(Icons.Rounded.History, stringResource(R.string.susfs_backup_restore_default), onRestoreConfig),
+        )
+
+        WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd, WearOperationsPage.SuSFSUidFilter ->
+            WearRoute.Operations(page, susfsSection).suSFSPanelActions(canRetryUidLoad = onRetry != null).mapNotNull { action ->
+                when (action) {
+                    WearSuSFSPanelAction.Add -> WearIconAction(Icons.Rounded.Add, stringResource(R.string.susfs_entry_manual_add), { onOpen(WearRoute.SuSFSAdd(susfsSection)) })
+                    WearSuSFSPanelAction.Import -> importEntriesAction
+                    WearSuSFSPanelAction.Retry -> onRetry?.let { WearIconAction(Icons.Rounded.Refresh, stringResource(WearR.string.wear_retry), it) }
+                    WearSuSFSPanelAction.Refresh -> refreshAction
+                }
+            }
+
         WearOperationsPage.Home -> buildList {
             if (fullFeatured && susfsAvailable) {
                 add(WearIconAction(Icons.Rounded.VisibilityOff, stringResource(R.string.susfs_config_setting_title), { onOpen(WearRoute.SuSFS) }))
@@ -129,6 +162,7 @@ internal fun WearOperationsPanel(
 
         WearOperationsPage.TemplateChoice -> listOf(
             WearIconAction(Icons.Rounded.Search, stringResource(WearR.string.wear_template_search), onSearch),
+            WearIconAction(Icons.Rounded.Edit, stringResource(R.string.manage_app_profile), { onOpen(WearRoute.Templates) }),
         )
 
         WearOperationsPage.Templates -> listOf(
@@ -145,33 +179,35 @@ internal fun WearOperationsPanel(
             WearIconAction(Icons.Rounded.Cloud, stringResource(R.string.repo_manage), { onOpen(WearRoute.RepositorySources) }),
         )
     }
-    val menuActions = actions + listOfNotNull(
-        onRefresh?.let {
-            WearIconAction(
-                Icons.Rounded.Refresh,
-                stringResource(WearR.string.wear_refresh),
-                {
-                    if (!refreshRequested && !isRefreshing) {
-                        refreshRequested = true
-                    }
-                },
-                enabled = !isRefreshing && !refreshRequested,
-            )
-        },
-    )
+    val menuActions = when (page) {
+        WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd, WearOperationsPage.SuSFSUidFilter -> actions
+        else -> actions + listOfNotNull(refreshAction)
+    }
     // Start the reveal at the end on its first layout, before the preview is shown.
     val listState = rememberTransformingLazyColumnState(initialAnchorItemIndex = menuActions.lastIndex.coerceAtLeast(0))
     WearList(onClosePanel = {
         onBack()
-        if (refreshRequested) onRefresh?.invoke()
-    }, onPanelClosing = onClosing, closePanelRequested = refreshRequested, listState = listState) { spec ->
+        pendingAction?.invoke()
+    }, onPanelClosing = onClosing, closePanelRequested = pendingAction != null, listState = listState) { spec ->
         LazySegmentedColumn(menuActions, { it.label }) { action ->
             WearSettingsJumpPageWidget(
                 spec,
                 action.label,
-                action.onClick,
+                {
+                    when {
+                        closeBeforeAction || action == refreshAction -> pendingAction = action.onClick
+                        else -> action.onClick()
+                    }
+                },
                 icon = action.icon,
-                enabled = action.enabled && !refreshRequested,
+                enabled = action.enabled && !isBusy && pendingAction == null,
+                secondaryLabelContent = when (action) {
+                    importEntriesAction -> {
+                        { WearAutoMarqueeText(stringResource(R.string.susfs_entry_import_hint), maxLines = 1) }
+                    }
+
+                    else -> null
+                },
             )
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
@@ -24,20 +25,31 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.LocalScreenIsActive
+import androidx.wear.compose.material3.AlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.IconButtonDefaults
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
+import kotlinx.coroutines.delay
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.domain.model.InstallEnvironment
+import org.bakasu.bakasu.ui.component.rememberCustomDialog
 import org.bakasu.bakasu.ui.viewmodel.InstallUiAction
 import org.bakasu.bakasu.ui.viewmodel.InstallUiState
 import org.bakasu.bakasu.ui.viewmodel.InstallViewModel
@@ -45,23 +57,26 @@ import org.bakasu.bakasu.ui.viewmodel.KernelFlashUiAction
 import org.bakasu.bakasu.ui.viewmodel.KernelFlashUiEvent
 import org.bakasu.bakasu.ui.viewmodel.KernelFlashViewModel
 import org.bakasu.bakasu.ui.wear.WearRoute
+import org.bakasu.bakasu.ui.wear.component.LocalWearToast
 import org.bakasu.bakasu.ui.wear.component.WearActionButton
 import org.bakasu.bakasu.ui.wear.component.WearAutoMarqueeText
 import org.bakasu.bakasu.ui.wear.component.WearChip
+import org.bakasu.bakasu.ui.wear.component.WearDialogIcon
+import org.bakasu.bakasu.ui.wear.component.WearDialogVerticalArrangement
+import org.bakasu.bakasu.ui.wear.component.WearFeedbackEffect
 import org.bakasu.bakasu.ui.wear.component.WearFlashStatus
 import org.bakasu.bakasu.ui.wear.component.WearList
 import org.bakasu.bakasu.ui.wear.component.WearLoadFailureScreen
 import org.bakasu.bakasu.ui.wear.component.WearLogPage
 import org.bakasu.bakasu.ui.wear.component.WearPageHeader
 import org.bakasu.bakasu.ui.wear.component.WearSectionHeader
-import org.bakasu.bakasu.ui.wear.component.WearStatusItem
-import org.bakasu.bakasu.ui.wear.component.WearStatusTone
 import org.bakasu.bakasu.ui.wear.component.WearSubNavigation
 import org.bakasu.bakasu.ui.wear.component.rememberWearConfirmDialog
 import org.bakasu.bakasu.ui.wear.component.rememberWearLogSaver
 import org.bakasu.bakasu.ui.wear.component.settings.WearChoicePage
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsJumpPageWidget
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsSwitchWidget
+import org.bakasu.bakasu.ui.wear.component.wearDialogContentPadding
 import org.bakasu.bakasu.ui.wear.rememberWearNavigator
 import org.bakasu.bakasu.wear.R as WearR
 import org.koin.compose.viewmodel.koinViewModel
@@ -99,15 +114,16 @@ internal fun WearInstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit, on
                 description = stringResource(R.string.select_file_tip, environment.defaultPartition),
             )
         }
-        item {
-            WearSettingsJumpPageWidget(
-                spec,
-                stringResource(R.string.GKI_install_methods),
-                { onOpen(WearRoute.Ak3Install()) },
-                icon = Icons.Rounded.Upload,
-                enabled = environment.rootAvailable,
-                description = stringResource(if (environment.rootAvailable) R.string.ak3_select_zip else R.string.root_required),
-            )
+        if (environment.rootAvailable) {
+            item {
+                WearSettingsJumpPageWidget(
+                    spec,
+                    stringResource(R.string.GKI_install_methods),
+                    { onOpen(WearRoute.Ak3Install()) },
+                    icon = Icons.Rounded.Upload,
+                    description = stringResource(R.string.ak3_select_zip),
+                )
+            }
         }
     }
 }
@@ -126,6 +142,8 @@ internal fun WearLkmInstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit)
     var allowShell by rememberSaveable { mutableStateOf(false) }
     var enableAdb by rememberSaveable { mutableStateOf(false) }
     var forceBackup by rememberSaveable { mutableStateOf(false) }
+    val toast = LocalWearToast.current
+    val lkmRejectedText = stringResource(R.string.install_only_support_ko_file)
     val navigator = rememberWearNavigator(onExit = onBack, initialRoute = WearRoute.LkmInstall)
 
     val selectBoot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -139,6 +157,7 @@ internal fun WearLkmInstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit)
             val accepted = uri.fileName().endsWith(".ko", ignoreCase = true)
             lkmUri = uri.toString().takeIf { accepted }
             lkmRejected = !accepted
+            if (!accepted) toast.show(lkmRejectedText)
         }
     }
     val methods = buildList {
@@ -269,19 +288,13 @@ internal fun WearLkmInstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit)
                         lkmUri != null,
                         { if (it) selectLkm.launch(arrayOf("application/octet-stream")) else lkmUri = null },
                         icon = Icons.Rounded.FileOpen,
-                        secondaryLabel = lkmUri?.toUri()?.fileName()
-                            ?: stringResource(R.string.install_upload_lkm_file_summary),
+                        secondaryLabel = if (lkmRejected) {
+                            lkmRejectedText
+                        } else {
+                            lkmUri?.toUri()?.fileName()
+                                ?: stringResource(R.string.install_upload_lkm_file_summary)
+                        },
                     )
-                }
-                if (lkmRejected) {
-                    item {
-                        WearStatusItem(
-                            spec,
-                            Icons.Rounded.Warning,
-                            stringResource(R.string.install_only_support_ko_file),
-                            tone = WearStatusTone.ERROR,
-                        )
-                    }
                 }
                 item {
                     WearSettingsSwitchWidget(
@@ -325,6 +338,63 @@ private fun defaultPartition(environment: InstallEnvironment): String? = environ
 private fun Uri.fileName(): String = lastPathSegment?.substringAfterLast('/') ?: toString()
 
 @Composable
+internal fun WearJailbreakFlashWarningDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val dialog = rememberCustomDialog { dismiss ->
+        var countdown by remember { mutableIntStateOf(10) }
+        LaunchedEffect(Unit) {
+            while (countdown > 0) {
+                delay(1000)
+                countdown--
+            }
+        }
+        AlertDialog(
+            verticalArrangement = WearDialogVerticalArrangement,
+            contentPadding = wearDialogContentPadding(),
+            visible = true,
+            onDismissRequest = {
+                dismiss()
+                onDismiss()
+            },
+            icon = { WearDialogIcon(Icons.Rounded.Warning, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(android.R.string.dialog_alert_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.jailbreak_flash_warning) + "\n\n" +
+                        if (countdown > 0) stringResource(R.string.jailbreak_flash_warning_countdown, countdown) else stringResource(R.string.install_next),
+                )
+            },
+            confirmButton = {
+                val colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                AlertDialogDefaults.ConfirmButton(
+                    onClick = {
+                        if (countdown > 0) return@ConfirmButton
+                        dismiss()
+                        onConfirm()
+                    },
+                    modifier = Modifier.semantics { if (countdown > 0) disabled() },
+                    colors = colors.copy(
+                        containerColor = if (countdown == 0) colors.containerColor else colors.disabledContainerColor,
+                        contentColor = if (countdown == 0) colors.contentColor else colors.disabledContentColor,
+                    ),
+                )
+            },
+            dismissButton = {
+                AlertDialogDefaults.DismissButton(
+                    onClick = {
+                        dismiss()
+                        onDismiss()
+                    },
+                )
+            },
+        )
+    }
+    LaunchedEffect(Unit) { dialog.show() }
+}
+
+@Composable
 internal fun WearAk3InstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit, initialUri: String? = null) {
     val viewModel = koinViewModel<InstallViewModel>()
     val installState = rememberInstallState(viewModel)
@@ -348,15 +418,13 @@ internal fun WearAk3InstallPage(onBack: () -> Unit, onOpen: (WearRoute) -> Unit,
     WearList(
         isLoading = installState.loading,
         onBack = onBack,
-        onConfirm = { zipUri?.let { onOpen(WearRoute.KernelFlash(it, slot, skipKsud)) } },
+        onConfirm = if (environment.rootAvailable) ({ zipUri?.let { onOpen(WearRoute.KernelFlash(it, slot, skipKsud)) } }) else null,
         confirmEnabled = ready,
         confirmLabel = stringResource(R.string.install_next),
         confirmIcon = Icons.Rounded.ArrowForward,
     ) { spec ->
         item { WearPageHeader(spec, stringResource(R.string.GKI_install_methods)) }
-        if (!environment.rootAvailable) {
-            item { WearStatusItem(spec, Icons.Rounded.Warning, stringResource(R.string.root_required), tone = WearStatusTone.ERROR) }
-        }
+        if (!environment.rootAvailable) return@WearList
         item {
             WearSettingsJumpPageWidget(
                 spec,
@@ -434,6 +502,7 @@ internal fun WearKernelFlashPage(uri: String, slot: String?, skipKsud: Boolean, 
     }
     val logTitle = stringResource(WearR.string.wear_full_log)
     val saveLog = rememberWearLogSaver("KernelSU_kernel_flash_log") { state.fullLog }
+    WearFeedbackEffect(error?.ifBlank { stringResource(R.string.failed_reboot) }) { error = null }
 
     WearSubNavigation(navigator) { route ->
         if (route == WearRoute.OperationLog) {
@@ -443,8 +512,16 @@ internal fun WearKernelFlashPage(uri: String, slot: String?, skipKsud: Boolean, 
 
         WearList(
             onBack = onBack,
-            onConfirm = ({ viewModel.dispatch(KernelFlashUiAction.Reboot) }).takeIf { status == WearFlashStatus.SUCCESS },
-            confirmLabel = stringResource(WearR.string.wear_reboot_device),
+            onConfirm = when (status) {
+                WearFlashStatus.SUCCESS -> ({ viewModel.dispatch(KernelFlashUiAction.Reboot) })
+
+                // Retry returns to the install options to choose the method and file again.
+                WearFlashStatus.FAILED -> onBack
+
+                WearFlashStatus.RUNNING -> null
+            },
+            confirmLabel = stringResource(if (status == WearFlashStatus.FAILED) WearR.string.wear_retry else WearR.string.wear_reboot_device),
+            confirmIcon = if (status == WearFlashStatus.FAILED) Icons.Rounded.Refresh else Icons.Rounded.Check,
         ) { spec ->
             item {
                 WearPageHeader(
@@ -528,27 +605,6 @@ internal fun WearKernelFlashPage(uri: String, slot: String?, skipKsud: Boolean, 
                             secondaryText = stringResource(WearR.string.wear_save_log_summary),
                         )
                     }
-                    // Retrying returns to the install options, where the method and file are chosen again.
-                    item {
-                        WearActionButton(
-                            spec,
-                            Icons.Rounded.Refresh,
-                            stringResource(WearR.string.wear_retry),
-                            onBack,
-                            secondaryText = stringResource(WearR.string.wear_retry_install_summary),
-                            colors = ButtonDefaults.buttonColors(),
-                        )
-                    }
-                }
-            }
-            error?.let { message ->
-                item {
-                    WearStatusItem(
-                        spec,
-                        Icons.Rounded.Warning,
-                        message.ifBlank { stringResource(R.string.failed_reboot) },
-                        tone = WearStatusTone.ERROR,
-                    )
                 }
             }
         }

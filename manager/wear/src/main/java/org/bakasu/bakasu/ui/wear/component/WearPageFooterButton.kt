@@ -28,6 +28,7 @@ internal fun WearPageFooterButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    tonal: Boolean = false,
     icon: ImageVector = Icons.Rounded.Check,
     contentDescription: String = stringResource(R.string.confirm),
     label: String? = null,
@@ -40,6 +41,7 @@ internal fun WearPageFooterButton(
         FilledIconButton(
             onClick = onClick,
             enabled = enabled,
+            colors = if (tonal) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.filledIconButtonColors(),
             modifier = Modifier.touchTargetAwareSize(IconButtonDefaults.SmallButtonSize),
             shapes = IconButtonDefaults.shapes(CircleShape),
         ) {

@@ -1,6 +1,7 @@
 package org.bakasu.bakasu.ui.wear.component.settings
 
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ fun TransformingLazyColumnItemScope.WearSettingsSwitchWidget(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     secondaryLabel: String? = null,
+    secondaryLabelContent: (@Composable RowScope.() -> Unit)? = null,
     compact: Boolean = false,
     largeIcon: Boolean = false,
     iconContent: (@Composable BoxScope.() -> Unit)? = null,
@@ -49,7 +51,7 @@ fun TransformingLazyColumnItemScope.WearSettingsSwitchWidget(
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         icon = iconContent ?: icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(if (largeIcon) ButtonDefaults.LargeIconSize else ButtonDefaults.IconSize)) } },
-        secondaryLabel = secondaryLabel?.let { text -> { WearAutoMarqueeText(text, maxLines = 2) } },
+        secondaryLabel = secondaryLabelContent ?: secondaryLabel?.let { text -> { WearAutoMarqueeText(text, maxLines = 2) } },
         label = { WearAutoMarqueeText(label) },
     )
 }

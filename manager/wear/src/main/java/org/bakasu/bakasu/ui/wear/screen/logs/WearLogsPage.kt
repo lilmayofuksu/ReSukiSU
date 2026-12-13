@@ -1,5 +1,8 @@
 package org.bakasu.bakasu.ui.wear.screen.logs
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -7,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.FilterAlt
@@ -21,8 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +39,7 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CompactButton
 import androidx.wear.compose.material3.CompactButtonDefaults
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SurfaceTransformation
@@ -58,7 +67,6 @@ import org.bakasu.bakasu.ui.wear.component.WearList
 import org.bakasu.bakasu.ui.wear.component.WearPageHeader
 import org.bakasu.bakasu.ui.wear.component.WearRefreshItem
 import org.bakasu.bakasu.ui.wear.component.WearSectionHeader
-import org.bakasu.bakasu.ui.wear.component.WearStatusItem
 import org.bakasu.bakasu.ui.wear.component.WearSwipeToDelete
 import org.bakasu.bakasu.ui.wear.component.isAtWearListStart
 import org.bakasu.bakasu.ui.wear.component.rememberWearConfirmDialog
@@ -71,6 +79,8 @@ import org.bakasu.bakasu.wear.R as WearR
  * @author Hanhan_awa
  * @date 2026/10/1.
  */
+
+internal fun SulogUiState.isWearLogsBusy(loading: SulogLoading): Boolean = isEnabling || loading == SulogLoading.OPERATION
 
 @Composable
 internal fun WearLogsPage(
@@ -86,6 +96,12 @@ internal fun WearLogsPage(
 ) {
     val pageLoading = state.isLoading || state.isEnabling || loading == SulogLoading.PAGE || loading == SulogLoading.OPERATION
     val refreshing = loading == SulogLoading.REFRESH && !pageLoading
+    val statusMessage = when (state.sulogStatus) {
+        "unsupported" -> R.string.sulog_unsupported_title
+        "managed" -> R.string.feature_status_managed_summary
+        "forced" -> R.string.feature_status_forced_summary
+        else -> null
+    }
     val failures = listOfNotNull(error, state.errorMessage).filter { it.isNotBlank() }.distinct()
     WearErrorDialog(failures.takeIf { it.isNotEmpty() && !pageLoading && !refreshing }?.joinToString("\n"))
     val entryKeys = remember(state.visibleEntries, state.selectedFilePath) {
@@ -109,21 +125,48 @@ internal fun WearLogsPage(
     WearList(
         pageTitle = stringResource(if (onEditSearch != null) R.string.sulog_search_placeholder else R.string.sulog),
         listState = listState,
-        isLoading = pageLoading,
-        isRefreshing = refreshing,
+        isLoading = pageLoading && onEditSearch == null,
+        isBusy = state.isWearLogsBusy(loading),
+        isRefreshing = refreshing || pageLoading && onEditSearch != null,
         onBack = onBack,
         onOpenPanel = onOpenPanel,
         panelLabel = stringResource(WearR.string.wear_operations),
         hasOperationsPanel = hasOperationsPanel,
     ) { spec ->
-        when (state.sulogStatus) {
-            "unsupported" -> item { WearStatusItem(spec, Icons.Rounded.Warning, stringResource(R.string.sulog_unsupported_title)) }
-
-            "managed" -> item { WearStatusItem(spec, Icons.Rounded.Warning, stringResource(R.string.feature_status_managed_summary)) }
-
-            "forced" -> item { WearStatusItem(spec, Icons.Rounded.Warning, stringResource(R.string.feature_status_forced_summary)) }
-
-            "supported" if !state.isSulogEnabled -> item {
+        if (onEditSearch != null) {
+            item {
+                WearActionButton(
+                    spec,
+                    Icons.Rounded.Search,
+                    state.searchText,
+                    onEditSearch,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                )
+            }
+        }
+        if (pageLoading) return@WearList
+        if (statusMessage != null) {
+            item {
+                WearInfoCard(spec, containerColor = MaterialTheme.colorScheme.errorContainer) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            Icons.Rounded.Warning,
+                            null,
+                            Modifier.size(ButtonDefaults.IconSize),
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(statusMessage),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
+        if (state.sulogStatus == "supported" && !state.isSulogEnabled) {
+            item {
                 WearInfoCard(
                     spec,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -147,17 +190,6 @@ internal fun WearLogsPage(
                         )
                     }
                 }
-            }
-        }
-        if (onEditSearch != null) {
-            item {
-                WearActionButton(
-                    spec,
-                    Icons.Rounded.Search,
-                    state.searchText,
-                    onEditSearch,
-                    colors = ButtonDefaults.filledTonalButtonColors(),
-                )
             }
         }
         if (state.visibleEntries.isNotEmpty() || failures.isEmpty()) {
@@ -216,16 +248,30 @@ internal fun WearLogsPage(
 
 @Composable
 internal fun WearLogEntryPage(entry: SulogEntry?, onBack: () -> Unit) {
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     WearList(onBack = onBack) { spec ->
         if (entry == null) {
             item { WearEmptyState(spec, Icons.Rounded.Article, stringResource(WearR.string.wear_no_logs)) }
             return@WearList
         }
+        val details = sulogEntryDetailText(entry)
         item { WearPageHeader(spec, sulogEntryTitle(entry)) }
         item {
-            WearInfoCard(spec) {
+            val label = stringResource(android.R.string.copy)
+            val copy = { clipboard?.setPrimaryClip(ClipData.newPlainText(label, details.text)) }
+            WearInfoCard(
+                spec,
+                modifier = Modifier.pointerInput(details) {
+                    detectTapGestures(onLongPress = { copy() })
+                }.semantics {
+                    onLongClick(label) {
+                        copy()
+                        true
+                    }
+                },
+            ) {
                 Text(
-                    sulogEntryDetailText(entry),
+                    details,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -251,9 +297,10 @@ internal fun WearLogOptionsPage(
         stringResource(R.string.sulog_clean_title),
         stringResource(R.string.confirm_delete),
         destructive = true,
+        subject = state.files.firstOrNull { it.path == pendingPath }?.name?.toSulogDisplayName(),
         onConfirm = { pendingPath?.let(onClean) },
     )
-    val selectedPath = state.selectedFilePath ?: state.files.firstOrNull()?.path
+    val selectedPath = state.currentFile?.path
     WearList(isLoading = loading == SulogLoading.OPERATION || loading == SulogLoading.PAGE, onBack = onBack, listState = listState) { spec ->
         item { WearPageHeader(spec, stringResource(R.string.sulog_filter_title)) }
         SegmentedColumn(SulogEventFilter.entries, { "filter-$it" }) { filter ->

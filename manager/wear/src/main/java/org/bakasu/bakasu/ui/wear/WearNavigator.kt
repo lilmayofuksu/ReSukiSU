@@ -2,6 +2,7 @@ package org.bakasu.bakasu.ui.wear
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -21,6 +22,12 @@ class WearNavigator internal constructor(
     private val onLeave: (WearRoute) -> Unit,
     private val onExit: () -> Unit,
 ) {
+    private var searchSubmission: WearSearchSubmission? = null
+    internal var searchInputVisit by mutableIntStateOf(0)
+        private set
+
+    val contentTop: WearRoute? get() = backStack.lastOrNull { it !is WearRoute.Operations } as WearRoute?
+
     val top: WearRoute? get() = backStack.lastOrNull() as WearRoute?
 
     /** A menu belongs only to the page immediately before it, even beneath another page. */
@@ -31,11 +38,33 @@ class WearNavigator internal constructor(
 
     fun open(route: WearRoute) {
         onChange()
-        if (top != route) backStack.add(route)
+        if (top == route) return
+        if (route in listOf(
+                WearRoute.AppSearch,
+                WearRoute.ModuleSearch,
+                WearRoute.ModuleRepoSearch,
+                WearRoute.LogSearch,
+                WearRoute.TemplateSearch,
+                WearRoute.UmountSearch,
+                WearRoute.DynamicManagerSearch,
+            ) || route is WearRoute.AppProfileTemplateSearch
+        ) {
+            val previous = backStack.indexOfLast {
+                it == route || it is WearRoute.AppProfileTemplateSearch && route is WearRoute.AppProfileTemplateSearch &&
+                    it.uid == route.uid && it.packageName == route.packageName
+            }
+            if (previous >= 0) {
+                while (backStack.lastIndex > previous) back()
+                return
+            }
+            searchInputVisit++
+        }
+        backStack.add(route)
     }
 
     fun back() {
         onChange()
+        if (searchSubmission?.input == top) searchSubmission = null
         top?.let(onLeave)
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else onExit()
     }
@@ -64,16 +93,39 @@ class WearNavigator internal constructor(
         }
     }
 
-    /**
-     * Leaves an in-app search input: a query shows [results], or updates the results page the input
-     * was opened from; a blank query only closes the input.
-     */
-    fun submitSearch(results: WearRoute, query: String, search: (String) -> Unit) {
-        back()
-        if (query.isBlank()) return
-        search(query.trim())
-        open(results)
+    /** One input visit owns a single commit, including callbacks during its exit animation. */
+    internal fun searchSubmission(input: WearRoute): WearSearchSubmission = WearSearchSubmission(input, backStack.dropLast(1), searchInputVisit).also { if (top == input) searchSubmission = it }
+
+    internal inner class WearSearchSubmission(val input: WearRoute, private val source: List<NavKey>, private val visit: Int) {
+        fun submit(results: WearRoute, query: String, search: (String) -> Unit = {}) {
+            if (query.isBlank() || searchSubmission !== this || visit != searchInputVisit || top != input || backStack.dropLast(1) != source) return
+            val firstResult = source.indexOfFirst { previous ->
+                when (results) {
+                    is WearRoute.UmountSearchResults -> previous is WearRoute.UmountSearchResults
+
+                    is WearRoute.AppProfileTemplateResults ->
+                        previous is WearRoute.AppProfileTemplateResults &&
+                            previous.uid == results.uid && previous.packageName == results.packageName
+
+                    else -> previous == results
+                }
+            }
+            // The first result marks this search flow, including histories left by old submissions.
+            // Keep the input entry (and its saved draft) below its result. Only legacy result
+            // chains below this input need pruning; its original source/menu stays intact.
+            searchSubmission = null
+            if (firstResult >= 0) backStack.subList(firstResult, backStack.lastIndex).clear()
+            search(query.trim())
+            open(results)
+        }
     }
+}
+
+/** A reused NavEntry must still create a fresh transaction for a new input visit. */
+@Composable
+internal fun rememberWearSearchSubmission(navigator: WearNavigator, input: WearRoute): WearNavigator.WearSearchSubmission {
+    val active = navigator.top == input
+    return remember(navigator, input, navigator.searchInputVisit, active) { navigator.searchSubmission(input) }
 }
 
 @Composable

@@ -31,14 +31,17 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -58,6 +61,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.foundation.LocalScreenIsActive
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -74,9 +79,17 @@ import org.json.JSONObject
 
 /** Uses the full display; inward drags from the round edge reveal one fixed page corner. */
 @Composable
-internal fun WearWebView(webView: WebView, modifier: Modifier = Modifier) {
+internal fun WearWebView(
+    webView: WebView,
+    onExit: () -> Unit,
+    onBackChanged: ((() -> Unit)?) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     val round = LocalConfiguration.current.isScreenRound
-    val screenActive = LocalScreenIsActive.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val screenActive = enabled && LocalScreenIsActive.current && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val colors = MaterialTheme.colorScheme
     var lightBackground by remember(webView) { mutableStateOf(false) }
     LaunchedEffect(webView, screenActive) {
@@ -109,7 +122,20 @@ internal fun WearWebView(webView: WebView, modifier: Modifier = Modifier) {
     val scalePercent = listOf(100, 133, 167)[scaleIndex]
     SideEffect { webView.settings.textZoom = textPercent }
     val toolsLabel = stringResource(WearR.string.wear_web_tools)
-    WearOperationsBackHandler(toolsOpen && screenActive) { toolsOpen = false }
+    val back: () -> Unit = {
+        when {
+            toolsOpen -> toolsOpen = false
+            webView.canGoBack() -> webView.goBack()
+            else -> onExit()
+        }
+    }
+    val currentBack by rememberUpdatedState(back)
+    val currentOnBackChanged by rememberUpdatedState(onBackChanged)
+    DisposableEffect(webView) {
+        currentOnBackChanged { currentBack() }
+        onDispose { currentOnBackChanged(null) }
+    }
+    WearOperationsBackHandler(screenActive, blockRightSwipe = toolsOpen) { currentBack() }
     ScreenScaffold(
         modifier = modifier.imePadding(),
         contentPadding = PaddingValues(0.dp),
@@ -122,7 +148,8 @@ internal fun WearWebView(webView: WebView, modifier: Modifier = Modifier) {
                 hintColor = hintColor,
                 showHint = true,
                 menuOpen = toolsOpen,
-                menuActive = toolsOpen,
+                menuActive = toolsOpen && screenActive,
+                hintActive = screenActive,
                 menuContent = { onClosing ->
                     val actions = listOf(
                         WearR.string.wear_web_reset to WearIconAction(Icons.Rounded.CenterFocusStrong, stringResource(WearR.string.wear_web_reset), {
@@ -176,6 +203,38 @@ private fun WearWebViewContent(
         }
     }
     var viewport by remember(webView) { mutableStateOf<WearWebViewViewport?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val hint = LocalWearHintState.current
+    val hintOwner = remember(webView) { Any() }
+    var hintScroll by remember(webView) { mutableStateOf<Pair<String?, Boolean>?>(null) }
+    DisposableEffect(viewport, active, toolsOpen) {
+        onDispose {
+            viewport?.cancelHintObservation()
+            hint?.clear(hintOwner)
+        }
+    }
+    LaunchedEffect(viewport, active, toolsOpen) {
+        hintScroll = null
+        while (active && !toolsOpen) {
+            val url = webView.url
+            if (hintScroll?.first != url) hintScroll = null
+            viewport?.queryHintTop { top ->
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) hintScroll = url to top
+            }
+            delay(150)
+        }
+    }
+    val hintAtTop = hintScroll?.let { it.first == webView.url && it.second } == true
+    SideEffect {
+        hint?.publish(
+            hintOwner,
+            available = true,
+            atTop = hintAtTop,
+            busy = false,
+            active = active && !toolsOpen,
+            title = null,
+        )
+    }
     var height by remember { mutableFloatStateOf(1f) }
     var pull by remember { mutableFloatStateOf(0f) }
     var opening by remember { mutableStateOf(false) }
@@ -334,6 +393,17 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
     private var pullingTools = false
     private var gestureDecided = false
     private var gesture = 0
+    private var touching = false
+    private var rotaryPull = 0f
+    private var rotaryTime = 0L
+    private var rotaryCommitted = false
+    private var rotaryGeneration = 0
+    private var rotaryUrl: String? = null
+    private val rotaryEvents = ArrayDeque<RotaryEvent>()
+    private class RotaryEvent(val pixels: Float, val generation: Int, var atTop: Boolean? = null) {
+        var querying = false
+    }
+    private var hintObservation = 0
     private var atTop: Boolean? = null
     private var pull = 0f
     private var interactionEnabled = true
@@ -379,6 +449,8 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
         onEnd: (Boolean) -> Unit,
     ) {
         if (interactionEnabled && !enabled) {
+            touching = false
+            pullingTools = false
             resetRotaryTarget()
             finishCorner(false)
         }
@@ -475,7 +547,11 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
     )
 
     /** Reads the hit element's complete scroll chain without changing the module's DOM or handlers. */
-    private fun queryScroll(point: Pair<Float, Float>, result: (atTop: Boolean, scrollable: Boolean) -> Unit) {
+    private fun queryScroll(
+        point: Pair<Float, Float>,
+        onPageChanged: () -> Unit = {},
+        result: (atTop: Boolean, scrollable: Boolean) -> Unit,
+    ) {
         val requestGesture = gesture
         val url = webView.url
         if (!webView.settings.javaScriptEnabled) {
@@ -506,21 +582,116 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
             })()
             """.trimIndent(),
         ) { value ->
-            if (requestGesture == gesture && interactionEnabled && webView.parent === this && webView.url == url) {
-                val state = runCatching { JSONObject(value) }.getOrNull()
-                result(state?.optBoolean("top") == true, state?.optBoolean("scrollable") == true)
+            if (requestGesture != gesture || !interactionEnabled || webView.parent !== this) return@evaluateJavascript
+            if (webView.url != url) {
+                onPageChanged()
+                return@evaluateJavascript
             }
+            val state = runCatching { JSONObject(value) }.getOrNull()
+            result(state?.optBoolean("top") == true, state?.optBoolean("scrollable") == true)
         }
     }
 
+    /** Poll the same nested scroll chain used by touch, without installing a JS bridge. */
+    fun queryHintTop(result: (Boolean) -> Unit) {
+        val observation = ++hintObservation
+        if (!interactionEnabled || !isAttachedToWindow || webView.url == null || webView.width <= 0 || webView.height <= 0) {
+            result(false)
+            return
+        }
+        val point = rotaryTarget?.takeIf { rotaryTargetUrl == webView.url }
+            ?: pagePoint(width / 2f, height / 2f)
+        queryScroll(point) { top, _ ->
+            if (observation == hintObservation && isAttachedToWindow) result(top)
+        }
+    }
+
+    fun cancelHintObservation() {
+        hintObservation++
+    }
+
+    private fun cancelRotary() {
+        rotaryEvents.clear()
+        rotaryGeneration++
+        rotaryPull = 0f
+        rotaryCommitted = false
+    }
+
     fun resetRotaryTarget() {
+        cancelRotary()
+        rotaryUrl = webView.url
         rotaryTarget = null
         rotaryTargetUrl = null
         gesture++
     }
 
     fun rotate(pixels: Float) {
-        if (!interactionEnabled || webView.width <= 0 || webView.height <= 0) return
+        if (!interactionEnabled || !isAttachedToWindow || touching || panning || pullingTools || restoring != null || webView.width <= 0 || webView.height <= 0) {
+            cancelRotary()
+            return
+        }
+        if (rotaryUrl != webView.url) resetRotaryTarget()
+        if (rotaryCommitted) return
+        if (pixels >= 0f) {
+            rotaryPull = 0f
+            rotaryGeneration++
+            rotaryEvents.addLast(RotaryEvent(pixels, rotaryGeneration, atTop = false))
+            drainRotaryEvents()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now - rotaryTime > 180) {
+            rotaryPull = 0f
+            rotaryGeneration++
+        }
+        rotaryTime = now
+        rotaryEvents.addLast(RotaryEvent(pixels, rotaryGeneration))
+        drainRotaryEvents()
+    }
+
+    private fun drainRotaryEvents() {
+        while (rotaryEvents.isNotEmpty()) {
+            val event = rotaryEvents.first()
+            if (event.atTop == null) {
+                if (event.querying) return
+                event.querying = true
+                val point = rotaryTarget?.takeIf { rotaryTargetUrl == webView.url }
+                    ?: pagePoint(width / 2f, height / 2f)
+                // Query only after earlier native events, so their scrolling precedes this snapshot.
+                queryScroll(point, onPageChanged = {
+                    // Only this waiting event owns the queue; hint/touch queries never release it.
+                    if (rotaryEvents.firstOrNull() === event) resetRotaryTarget()
+                }) { top, _ ->
+                    event.atTop = top
+                    drainRotaryEvents()
+                }
+                return
+            }
+            rotaryEvents.removeFirst()
+            // Body delivery survives menu-only cancellation and keeps the input order.
+            if (event.atTop == false) {
+                if (event.generation == rotaryGeneration) rotaryPull = 0f
+                dispatchPageScroll(event.pixels)
+                continue
+            }
+            if (event.generation != rotaryGeneration || rotaryCommitted) continue
+            if (SystemClock.uptimeMillis() - rotaryTime > 180) {
+                rotaryPull = 0f
+                rotaryGeneration++
+                continue
+            }
+            // Match the list menu's crown direction, three-touch threshold and burst timeout.
+            rotaryPull -= event.pixels
+            if (rotaryPull >= pullThreshold * 3) {
+                rotaryCommitted = true
+                rotaryPull = 0f
+                haptic(HapticFeedbackType.Confirm)
+                onEnd(true)
+            }
+        }
+    }
+
+    private fun dispatchPageScroll(pixels: Float) {
         val point = rotaryTarget?.takeIf { rotaryTargetUrl == webView.url }
             ?: pagePoint(width / 2f, height / 2f)
         val now = SystemClock.uptimeMillis()
@@ -545,6 +716,8 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
         if (!interactionEnabled) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                touching = true
+                cancelRotary()
                 gesture++
                 downX = event.x
                 downY = event.y
@@ -605,6 +778,8 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
             pageEvent.recycle()
         }
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            touching = false
+            pullingTools = false
             gesture++
             parent.requestDisallowInterceptTouchEvent(false)
         }
@@ -717,6 +892,10 @@ internal class WearWebViewViewport(context: Context, private val webView: WebVie
     }
 
     override fun onDetachedFromWindow() {
+        touching = false
+        pullingTools = false
+        resetRotaryTarget()
+        cancelHintObservation()
         restoring?.cancel()
         restoring = null
         super.onDetachedFromWindow()

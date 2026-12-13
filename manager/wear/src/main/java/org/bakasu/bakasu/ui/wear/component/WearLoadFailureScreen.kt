@@ -25,19 +25,23 @@ import org.bakasu.bakasu.domain.model.RepositoryFailure
 import org.bakasu.bakasu.wear.R as WearR
 
 @Composable
-internal fun WearLoadFailureScreen(reason: String, onBack: () -> Unit, onRetry: () -> Unit, retryInEdgeButton: Boolean = false) {
+internal fun WearLoadFailureScreen(reason: String, onBack: () -> Unit, onRetry: () -> Unit) {
     WearList(
         onBack = onBack,
-        onConfirm = if (retryInEdgeButton) onRetry else null,
-        confirmLabel = if (retryInEdgeButton) stringResource(R.string.network_retry) else null,
+        onConfirm = onRetry,
+        confirmLabel = stringResource(R.string.network_retry),
+        confirmIcon = Icons.Rounded.Refresh,
     ) { spec ->
         item { WearLoadFailureContent(spec, reason) }
-        if (!retryInEdgeButton) item { WearActionButton(spec, Icons.Rounded.Refresh, stringResource(R.string.network_retry), onRetry) }
     }
 }
 
 @Composable
-internal fun TransformingLazyColumnItemScope.WearLoadFailureContent(spec: TransformationSpec, reason: String) {
+internal fun TransformingLazyColumnItemScope.WearLoadFailureContent(
+    spec: TransformationSpec,
+    reason: String = "",
+    title: String = stringResource(WearR.string.wear_load_failed),
+) {
     WearScaledItem(spec) {
         Column(
             Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp),
@@ -45,8 +49,10 @@ internal fun TransformingLazyColumnItemScope.WearLoadFailureContent(spec: Transf
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Icons.Rounded.Warning, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
-            Text(stringResource(WearR.string.wear_load_failed), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-            Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            if (reason.isNotBlank()) {
+                Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
         }
     }
 }

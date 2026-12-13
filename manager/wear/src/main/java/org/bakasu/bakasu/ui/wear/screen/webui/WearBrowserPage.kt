@@ -1,6 +1,7 @@
 package org.bakasu.bakasu.ui.wear.screen.webui
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -32,6 +33,7 @@ import org.bakasu.bakasu.ui.wear.component.WearBackground
 import org.bakasu.bakasu.ui.wear.component.WearEdgeProgressIndicator
 import org.bakasu.bakasu.ui.wear.component.WearLoadFailureScreen
 import org.bakasu.bakasu.ui.wear.component.WearLoadingIndicator
+import org.bakasu.bakasu.ui.wear.component.WearSwipeToDismissBox
 import org.bakasu.bakasu.ui.wear.component.WearViewportWebView
 import org.bakasu.bakasu.ui.wear.component.WearWebView
 import org.bakasu.bakasu.wear.R as WearR
@@ -44,7 +46,13 @@ import org.koin.compose.koinInject
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun WearBrowserPage(url: String, onBack: () -> Unit, onOpened: () -> Unit = {}, onUnavailable: () -> Unit) {
+internal fun WearBrowserPage(
+    url: String,
+    onBack: () -> Unit,
+    onBackChanged: ((() -> Unit)?) -> Unit,
+    onOpened: () -> Unit = {},
+    onUnavailable: () -> Unit,
+) {
     val context = LocalContext.current
     var attempt by remember(url) { mutableIntStateOf(0) }
     var loadProgress by remember(url, attempt) { mutableIntStateOf(0) }
@@ -71,6 +79,7 @@ internal fun WearBrowserPage(url: String, onBack: () -> Unit, onOpened: () -> Un
                         opened = true
                         currentOnOpened()
                     },
+                    onPageReady = { pageFailed = false },
                     onUnavailable = { unavailable = true },
                     onRendererGone = { renderGone = true },
                     onFailed = { pageFailed = true },
@@ -84,8 +93,12 @@ internal fun WearBrowserPage(url: String, onBack: () -> Unit, onOpened: () -> Un
             LaunchedEffect(url) { onUnavailable() }
             return
         }
-        WearBackground {
-            WearLoadFailureScreen(stringResource(WearR.string.wear_browser_load_failed), onBack, { attempt++ }, retryInEdgeButton = true)
+        WearSwipeToDismissBox(onDismissed = onBack) { background ->
+            if (!background) {
+                WearBackground {
+                    WearLoadFailureScreen(stringResource(WearR.string.wear_browser_load_failed), onBack, { attempt++ })
+                }
+            }
         }
         return
     }
@@ -104,18 +117,34 @@ internal fun WearBrowserPage(url: String, onBack: () -> Unit, onOpened: () -> Un
             webView.destroy()
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        if (!renderGone) WearWebView(webView)
-        if (renderGone || pageFailed) {
-            WearBackground {
-                WearLoadFailureScreen(stringResource(WearR.string.wear_browser_load_failed), onBack, { attempt++ }, retryInEdgeButton = true)
-            }
-        } else if (loadProgress < 100) {
-            if (opened) {
-                val fraction = loadProgress / 100f
-                WearEdgeProgressIndicator({ fraction }, Modifier.progressSemantics(fraction))
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { WearLoadingIndicator() }
+    var webBack by remember(webView) { mutableStateOf<(() -> Unit)?>(null) }
+    // Nav3's legacy swipe scene assumes every dismiss pops its entry. Web history stays here.
+    WearSwipeToDismissBox(onDismissed = { webBack?.invoke() ?: onBack() }) { background ->
+        if (!background) {
+            Box(Modifier.fillMaxSize()) {
+                if (!renderGone) {
+                    WearWebView(
+                        webView,
+                        onExit = onBack,
+                        onBackChanged = {
+                            webBack = it
+                            onBackChanged(it)
+                        },
+                        enabled = opened && !pageFailed,
+                    )
+                }
+                if (renderGone || pageFailed) {
+                    WearBackground {
+                        WearLoadFailureScreen(stringResource(WearR.string.wear_browser_load_failed), onBack, { attempt++ })
+                    }
+                } else if (loadProgress < 100) {
+                    if (opened) {
+                        val fraction = loadProgress / 100f
+                        WearEdgeProgressIndicator({ fraction }, Modifier.progressSemantics(fraction))
+                    } else {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { WearLoadingIndicator() }
+                    }
+                }
             }
         }
     }
@@ -127,9 +156,11 @@ internal class WearBrowserClient(
     private val onRendererGone: () -> Unit,
     private val onFailed: () -> Unit = {},
     private val onExternal: (String) -> Unit = {},
+    private val onPageReady: () -> Unit = {},
 ) : WebViewClient() {
     private var opened = false
     private var failed = false
+    private var loadFailed = false
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         if (request.url.scheme in setOf("http", "https", "about", "data")) return false
@@ -137,8 +168,14 @@ internal class WearBrowserClient(
         return true
     }
 
+    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+        loadFailed = false
+    }
+
     override fun onPageCommitVisible(view: WebView, url: String) {
-        if (!opened && !failed) {
+        if (failed || loadFailed) return
+        onPageReady()
+        if (!opened) {
             opened = true
             onOpened()
         }
@@ -153,12 +190,14 @@ internal class WearBrowserClient(
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
         if (request.isForMainFrame) {
+            loadFailed = true
             if (opened) onFailed() else failInitialLoad()
         }
     }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
         if (request.isForMainFrame) {
+            loadFailed = true
             if (opened) onFailed() else failInitialLoad()
         }
     }

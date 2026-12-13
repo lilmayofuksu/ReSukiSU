@@ -2,16 +2,16 @@ package org.bakasu.bakasu.ui.wear.screen.susfs
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AltRoute
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.Dispatchers
@@ -28,39 +33,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.domain.model.SuSFSConfig
-import org.bakasu.bakasu.domain.model.SusKstatStatically
 import org.bakasu.bakasu.domain.model.SusKstatType
 import org.bakasu.bakasu.domain.model.UidScheme
+import org.bakasu.bakasu.domain.model.fieldValues
+import org.bakasu.bakasu.domain.model.parseStaticKstat
+import org.bakasu.bakasu.domain.model.suSFSKstatFields
+import org.bakasu.bakasu.domain.model.toImportedEntryLines
+import org.bakasu.bakasu.ui.component.rememberCustomDialog
 import org.bakasu.bakasu.ui.viewmodel.SuSFSUiAction
 import org.bakasu.bakasu.ui.viewmodel.SusKstatOperation
+import org.bakasu.bakasu.ui.wear.WearOperationsPanel
 import org.bakasu.bakasu.ui.wear.WearRoute
-import org.bakasu.bakasu.ui.wear.component.WearActionButton
+import org.bakasu.bakasu.ui.wear.component.LocalWearToast
+import org.bakasu.bakasu.ui.wear.component.WearDescriptionText
+import org.bakasu.bakasu.ui.wear.component.WearDialogIcon
 import org.bakasu.bakasu.ui.wear.component.WearEmptyState
 import org.bakasu.bakasu.ui.wear.component.WearInfoCard
+import org.bakasu.bakasu.ui.wear.component.WearInfoRow
 import org.bakasu.bakasu.ui.wear.component.WearList
+import org.bakasu.bakasu.ui.wear.component.WearNoticeDialog
 import org.bakasu.bakasu.ui.wear.component.WearPageHeader
-import org.bakasu.bakasu.ui.wear.component.WearSectionHeader
+import org.bakasu.bakasu.ui.wear.component.WearRefreshItem
 import org.bakasu.bakasu.ui.wear.component.WearSubNavigation
-import org.bakasu.bakasu.ui.wear.component.WearTextInputPage
+import org.bakasu.bakasu.ui.wear.component.WearSwipeToDelete
 import org.bakasu.bakasu.ui.wear.component.rememberWearConfirmDialog
 import org.bakasu.bakasu.ui.wear.component.settings.LazySegmentedColumn
 import org.bakasu.bakasu.ui.wear.component.settings.SegmentedColumn
 import org.bakasu.bakasu.ui.wear.component.settings.WearChoicePage
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsJumpPageWidget
+import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsTextFieldWidget
 import org.bakasu.bakasu.ui.wear.rememberWearNavigator
+import org.bakasu.bakasu.ui.wear.titleResource
 import org.bakasu.bakasu.wear.R as WearR
 
 /**
  * @author Hanhan_awa
  * @date 2026/10/1.
  */
-
-private val KstatFields = listOf(
-    R.string.susfs_kstat_field_ino, R.string.susfs_kstat_field_dev, R.string.susfs_kstat_field_nlink,
-    R.string.susfs_kstat_field_size, R.string.susfs_kstat_field_atime, R.string.susfs_kstat_field_atime_nsec,
-    R.string.susfs_kstat_field_mtime, R.string.susfs_kstat_field_mtime_nsec, R.string.susfs_kstat_field_ctime,
-    R.string.susfs_kstat_field_ctime_nsec, R.string.susfs_kstat_field_blocks, R.string.susfs_kstat_field_blksize,
-)
 
 private fun kstatLabel(type: SusKstatType): Int = when (type) {
     SusKstatType.Normal -> R.string.susfs_kstat_subtype_normal
@@ -82,8 +91,9 @@ internal fun WearSuSFSEntriesPage(
     config: SuSFSConfig,
     busy: Boolean,
     onBack: () -> Unit,
-    onAdd: () -> Unit,
+    onOpenPanel: () -> Unit,
     onSelect: (String) -> Unit,
+    isRefreshing: Boolean = false,
 ) {
     val entries = when (section) {
         WearSuSFSSection.Path -> config.sus_path.map {
@@ -110,19 +120,67 @@ internal fun WearSuSFSEntriesPage(
 
         else -> emptyList()
     }
-    WearList(isLoading = busy, onBack = onBack) { spec ->
+    val mapWarning = rememberCustomDialog { dismiss ->
+        WearNoticeDialog(
+            visible = true,
+            onDismissRequest = dismiss,
+            icon = { WearDialogIcon(Icons.Rounded.Warning) },
+            title = { Text(stringResource(WearR.string.wear_susfs_map_warning_title)) },
+            text = { Text(stringResource(R.string.sus_maps_warning)) },
+            confirmLabel = stringResource(R.string.confirm),
+        )
+    }
+    WearList(
+        isLoading = busy,
+        isRefreshing = isRefreshing,
+        isBusy = busy || isRefreshing,
+        onBack = onBack,
+        onOpenPanel = onOpenPanel,
+        hasOperationsPanel = true,
+        panelLabel = stringResource(WearR.string.wear_operations),
+    ) { spec ->
         item { WearPageHeader(spec, stringResource(section.title)) }
-        item { WearSectionHeader(spec, stringResource(WearR.string.wear_susfs_entries)) }
+        if (section == WearSuSFSSection.Map) {
+            item {
+                WearRefreshItem(
+                    spec,
+                    Modifier.padding(bottom = WearSuSFSWarningBottomPadding)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                ) {
+                    WearSettingsJumpPageWidget(
+                        spec,
+                        stringResource(WearR.string.wear_susfs_map_warning_title),
+                        mapWarning::show,
+                        icon = Icons.Rounded.Warning,
+                        description = stringResource(WearR.string.wear_tap_to_view),
+                        transformed = false,
+                        transformSurface = true,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            secondaryContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            iconColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                    )
+                }
+            }
+        }
         LazySegmentedColumn(entries.sortedBy { it.first }, { it.first }) { (path, summary) ->
             WearSettingsJumpPageWidget(spec, path, { onSelect(path) }, icon = section.icon, description = summary)
         }
         if (entries.isEmpty()) {
             item {
-                WearEmptyState(spec, section.icon, stringResource(R.string.susfs_entry_no_entries))
+                WearEmptyState(
+                    spec,
+                    section.icon,
+                    stringResource(R.string.susfs_entry_no_entries),
+                    hint = stringResource(WearR.string.wear_susfs_empty_entries_hint),
+                )
             }
         }
-        item { WearSectionHeader(spec, stringResource(WearR.string.wear_operations)) }
-        item { WearActionButton(spec, Icons.Rounded.Add, stringResource(R.string.susfs_entry_manual_add), onAdd, secondaryText = stringResource(section.title)) }
+        section.description?.paragraphs?.forEach { paragraph ->
+            item(key = paragraph) { WearDescriptionText(spec, stringResource(paragraph)) }
+        }
     }
 }
 
@@ -135,7 +193,12 @@ internal fun WearSuSFSDetailPage(
     onBack: () -> Unit,
     onCommand: (WearSuSFSCommand) -> Unit,
 ) {
-    val remove = rememberWearConfirmDialog(stringResource(R.string.delete), stringResource(R.string.confirm_delete), destructive = true) {
+    val remove = rememberWearConfirmDialog(
+        stringResource(R.string.delete),
+        stringResource(WearR.string.wear_susfs_delete_confirm),
+        destructive = true,
+        subject = path,
+    ) {
         onCommand { reply ->
             when (section) {
                 WearSuSFSSection.Path -> SuSFSUiAction.RemoveSusPath(path, reply)
@@ -145,47 +208,70 @@ internal fun WearSuSFSDetailPage(
             }
         }
     }
-    WearList(isLoading = busy, onBack = onBack) { spec ->
+    val kstat = config.sus_kstat.firstOrNull { it.path == path }
+    val redirect = config.open_redirect.firstOrNull { it.target_path == path }
+    val pathEntry = config.sus_path.firstOrNull { it.path == path }
+    val typeSummary = when (section) {
+        WearSuSFSSection.Path -> if (pathEntry == null) {
+            ""
+        } else {
+            stringResource(if (pathEntry.is_loop) R.string.susfs_path_is_loop else R.string.susfs_path_is_not_loop)
+        }
+
+        WearSuSFSSection.Kstat -> if (kstat == null) "" else stringResource(kstatLabel(kstat.spoof_type))
+
+        else -> ""
+    }
+    val listState = rememberTransformingLazyColumnState()
+    WearList(
+        isLoading = busy,
+        isBusy = busy,
+        onBack = onBack,
+        listState = listState,
+    ) { spec ->
         item { WearPageHeader(spec, stringResource(R.string.susfs_entry_detail)) }
-        item {
-            WearInfoCard(spec) {
-                Text(stringResource(R.string.susfs_entry_path_label))
-                Text(path)
-                when (section) {
-                    WearSuSFSSection.Path -> config.sus_path.firstOrNull { it.path == path }?.let {
-                        Text(stringResource(if (it.is_loop) R.string.susfs_path_is_loop else R.string.susfs_path_is_not_loop))
-                    }
-
-                    WearSuSFSSection.Kstat -> config.sus_kstat.firstOrNull { it.path == path }?.let {
-                        Text(stringResource(kstatLabel(it.spoof_type)))
-                        it.statically?.let { values ->
-                            listOf(
-                                values.ino, values.dev, values.nlink, values.size, values.atime, values.atime_nsec,
-                                values.mtime, values.mtime_nsec, values.ctime, values.ctime_nsec, values.blocks, values.blksize,
-                            )
-                                .forEachIndexed { index, value ->
-                                    Text(
-                                        stringResource(
-                                            WearR.string.wear_joined,
-                                            stringResource(KstatFields[index]),
-                                            value?.toString() ?: stringResource(R.string.susfs_value_default),
-                                        ),
-                                    )
-                                }
-                        }
-                    }
-
-                    WearSuSFSSection.Redirect -> config.open_redirect.firstOrNull { it.target_path == path }?.let {
-                        Text(stringResource(R.string.susfs_redirect_redirected_path))
-                        Text(it.redirected_path)
-                        Text(stringResource(uidLabel(it.uid_scheme)))
-                    }
-
-                    else -> Unit
+        item(key = path) {
+            WearSwipeToDelete(
+                spec,
+                scrolling = listState.isScrollInProgress,
+                deleteLabel = stringResource(R.string.delete),
+                onDelete = remove::show,
+            ) {
+                WearInfoCard(spec, transformed = false, contentPadding = PaddingValues(horizontal = ButtonDefaults.ButtonHorizontalPadding, vertical = 10.dp)) {
+                    WearInfoRow(section.icon, path, typeSummary)
                 }
             }
         }
-        item { WearSettingsJumpPageWidget(spec, stringResource(R.string.delete), remove::show, icon = Icons.Rounded.Delete) }
+        if (section == WearSuSFSSection.Redirect && redirect != null) {
+            item {
+                WearInfoCard(spec, contentPadding = PaddingValues(horizontal = ButtonDefaults.ButtonHorizontalPadding, vertical = 10.dp)) {
+                    WearInfoRow(Icons.Rounded.AltRoute, stringResource(R.string.susfs_redirect_redirected_path), redirect.redirected_path)
+                }
+            }
+        }
+        when (section) {
+            WearSuSFSSection.Path -> Unit
+
+            WearSuSFSSection.Kstat -> kstat?.let { entry ->
+                entry.statically?.let { values ->
+                    SegmentedColumn(values.fieldValues(), { it.first }) { (label, value) ->
+                        WearInfoCard(spec, contentPadding = PaddingValues(horizontal = ButtonDefaults.ButtonHorizontalPadding, vertical = 10.dp)) {
+                            WearInfoRow(Icons.Rounded.Storage, stringResource(label), value?.toString() ?: stringResource(R.string.susfs_value_default))
+                        }
+                    }
+                }
+            }
+
+            WearSuSFSSection.Redirect -> redirect?.let { entry ->
+                item {
+                    WearInfoCard(spec, contentPadding = PaddingValues(horizontal = ButtonDefaults.ButtonHorizontalPadding, vertical = 10.dp)) {
+                        WearInfoRow(Icons.Rounded.Security, stringResource(R.string.susfs_redirect_uid_scheme), stringResource(uidLabel(entry.uid_scheme)))
+                    }
+                }
+            }
+
+            else -> Unit
+        }
     }
 }
 
@@ -202,10 +288,9 @@ internal fun WearSuSFSAddPage(
     var subtype by rememberSaveable { mutableStateOf(SusKstatType.Normal.name) }
     var loop by rememberSaveable { mutableStateOf(false) }
     var uid by rememberSaveable { mutableStateOf(UidScheme.NonApp.name) }
-    var staticValues by rememberSaveable { mutableStateOf(List(12) { "" }) }
-    var invalid by remember { mutableStateOf(false) }
+    var staticValues by rememberSaveable { mutableStateOf(List(suSFSKstatFields.size) { "" }) }
     var readingFile by remember { mutableStateOf(false) }
-    var fileError by remember { mutableStateOf<String?>(null) }
+    val toast = LocalWearToast.current
     val scope = rememberCoroutineScope()
     val readFailed = stringResource(R.string.susfs_entry_import_file_failed)
     val notText = stringResource(R.string.susfs_entry_import_file_not_text)
@@ -213,7 +298,6 @@ internal fun WearSuSFSAddPage(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         readingFile = true
-        fileError = null
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -222,44 +306,32 @@ internal fun WearSuSFSAddPage(
                             stream.readBytes().decodeToString(throwOnInvalidSequence = true)
                         }
                     }
-                }.onSuccess {
-                    path = it
-                    invalid = false
-                }
-                    .onFailure { fileError = if (it is CharacterCodingException) notText else readFailed }
+                }.onSuccess { path = it }
+                    .onFailure { toast.show(if (it is CharacterCodingException) "$readFailed\n$notText" else readFailed) }
             } finally {
                 readingFile = false
             }
         }
     }
     val type = SusKstatType.valueOf(subtype)
-    WearSubNavigation(navigator) { route ->
-        if (route is WearRoute.SuSFSEntryField) {
-            val shownField = route.index
-            WearTextInputPage(
-                stringResource(
-                    when (shownField) {
-                        0 -> R.string.susfs_entry_path_label
-                        1 -> R.string.susfs_redirect_redirected_path
-                        else -> KstatFields[shownField - 2]
-                    },
-                ),
-                when (shownField) {
-                    0 -> path
-                    1 -> redirected
-                    else -> staticValues[shownField - 2]
+    WearSubNavigation(
+        navigator,
+        operationsFor = { it.suSFSOperations() },
+        operationsContent = { operations, close, closing ->
+            WearOperationsPanel(
+                page = operations.page,
+                susfsSection = operations.susfsSection,
+                onBack = close,
+                onClosing = closing,
+                onOpen = navigator::open,
+                isBusy = busy || readingFile,
+                onImportEntries = {
+                    runCatching { importLauncher.launch(arrayOf("*/*")) }.onFailure { toast.show(readFailed) }
                 },
-                multiline = shownField == 0 && section != WearSuSFSSection.Redirect,
-            ) {
-                when (shownField) {
-                    0 -> path = it.trim()
-                    1 -> redirected = it.trim()
-                    else -> staticValues = staticValues.toMutableList().also { values -> values[shownField - 2] = it.trim() }
-                }
-                invalid = false
-                navigator.back()
-            }
-        } else if (route is WearRoute.SuSFSEntryChoice) {
+            )
+        },
+    ) { route ->
+        if (route is WearRoute.SuSFSEntryChoice) {
             val shownChoice = route.choice
             val choices = when (shownChoice) {
                 "uid" -> UidScheme.entries.map { it.name to stringResource(uidLabel(it)) }
@@ -291,89 +363,51 @@ internal fun WearSuSFSAddPage(
             }
         } else {
             val default = stringResource(R.string.susfs_value_default)
-            val saveEntries = {
-                val paths = path.lineSequence().map { it.replace("\uFEFF", "").trim() }
-                    .filter { it.isNotEmpty() && !it.startsWith("//") && !it.startsWith('#') }.toList()
-                val values = staticValues.map { it.toLongOrNull() }
-                invalid = paths.isEmpty() || paths.any { !it.startsWith('/') } ||
-                    (section == WearSuSFSSection.Redirect && (!redirected.startsWith('/') || paths.size != 1)) ||
-                    (
-                        section == WearSuSFSSection.Kstat && type == SusKstatType.Statically &&
-                            staticValues.withIndex().any { (index, value) -> value.isNotBlank() && values[index] == null }
-                        )
-                if (!invalid && !readingFile) {
-                    onCommand(
-                        paths.map { entry ->
-                            { reply ->
-                                when (section) {
-                                    WearSuSFSSection.Path -> SuSFSUiAction.AddSusPath(entry, loop, reply)
-
-                                    WearSuSFSSection.Kstat -> SuSFSUiAction.AddSusKstat(
-                                        entry,
-                                        SusKstatOperation.valueOf(subtype),
-                                        if (type == SusKstatType.Statically) {
-                                            SusKstatStatically(
-                                                values[0], values[1], values[2], values[3],
-                                                values[4], values[5], values[6], values[7], values[8], values[9], values[10], values[11],
-                                            )
-                                        } else {
-                                            null
-                                        },
-                                        reply,
-                                    )
-
-                                    WearSuSFSSection.Redirect -> SuSFSUiAction.AddOpenRedirect(entry, redirected, UidScheme.valueOf(uid), reply)
-
-                                    else -> SuSFSUiAction.AddSusMap(entry, reply)
-                                }
-                            }
-                        },
-                    )
+            val paths = remember(section, path, redirected) {
+                when (section) {
+                    WearSuSFSSection.Redirect -> listOfNotNull(path.trim().takeIf { it.isNotEmpty() && redirected.isNotBlank() })
+                    else -> path.toImportedEntryLines()
                 }
             }
-            WearList(isLoading = busy || readingFile, onBack = onBack) { spec ->
-                item { WearPageHeader(spec, stringResource(WearR.string.wear_add_susfs_entry, stringResource(section.title))) }
-                item { WearSectionHeader(spec, stringResource(WearR.string.wear_susfs_path_settings)) }
-                if (section == WearSuSFSSection.Redirect) {
-                    item {
-                        WearInfoCard(spec) {
-                            Text(stringResource(R.string.susfs_redirect_description))
-                            Text(stringResource(R.string.susfs_redirect_uid_schemes_description))
-                            Text(stringResource(R.string.susfs_redirect_important_notes))
+            val saveEntries = {
+                val values = if (section == WearSuSFSSection.Kstat && type == SusKstatType.Statically) parseStaticKstat(staticValues) else null
+                onCommand(
+                    paths.map { entry ->
+                        { reply ->
+                            when (section) {
+                                WearSuSFSSection.Path -> SuSFSUiAction.AddSusPath(entry, loop, reply)
+                                WearSuSFSSection.Kstat -> SuSFSUiAction.AddSusKstat(entry, SusKstatOperation.valueOf(subtype), values, reply)
+                                WearSuSFSSection.Redirect -> SuSFSUiAction.AddOpenRedirect(entry, redirected.trim(), UidScheme.valueOf(uid), reply)
+                                else -> SuSFSUiAction.AddSusMap(entry, reply)
+                            }
                         }
-                    }
-                }
-                if (section == WearSuSFSSection.Kstat) {
-                    item {
-                        WearInfoCard(spec) {
-                            Text(stringResource(R.string.kstat_config_description_add))
-                            Text(stringResource(R.string.kstat_config_description_update))
-                            Text(stringResource(R.string.kstat_config_description_update_full_clone))
-                            Text(stringResource(R.string.kstat_config_description_add_statically))
-                        }
-                    }
-                }
-
-                if (invalid || fileError != null) {
-                    item {
-                        WearInfoCard(spec) { Text(if (invalid) stringResource(R.string.susfs_operation_failed) else fileError.orEmpty()) }
-                    }
-                }
+                    },
+                )
+            }
+            val operations = WearRoute.SuSFSAdd(section.name).suSFSOperations()
+            WearList(
+                isLoading = busy || readingFile,
+                isBusy = busy || readingFile,
+                onBack = onBack,
+                onOpenPanel = operations?.let { { navigator.open(it) } },
+                hasOperationsPanel = operations != null,
+                panelLabel = stringResource(WearR.string.wear_operations),
+                confirmLabel = stringResource(WearR.string.wear_susfs_apply_save),
+                confirmIcon = Icons.Rounded.Save,
+                confirmEnabled = !busy && !readingFile && paths.isNotEmpty(),
+                onConfirm = saveEntries,
+            ) { spec ->
+                item { WearPageHeader(spec, stringResource(route.titleResource(R.string.home))) }
                 item {
-                    WearSettingsJumpPageWidget(
+                    WearSettingsTextFieldWidget(
                         spec,
                         stringResource(R.string.susfs_entry_path_label),
-                        { navigator.open(WearRoute.SuSFSEntryField(0)) },
+                        path,
+                        { path = it },
                         icon = Icons.Rounded.Folder,
-                        description = path.ifBlank { default },
+                        multiline = section != WearSuSFSSection.Redirect,
+                        placeholder = default,
                     )
-                }
-                if (section != WearSuSFSSection.Redirect) {
-                    item {
-                        WearSettingsJumpPageWidget(spec, stringResource(R.string.susfs_entry_import_from_file), {
-                            runCatching { importLauncher.launch(arrayOf("*/*")) }.onFailure { fileError = readFailed }
-                        }, icon = Icons.Rounded.FileOpen, description = stringResource(R.string.susfs_entry_import_hint))
-                    }
                 }
                 if (section == WearSuSFSSection.Path || section == WearSuSFSSection.Kstat) {
                     item {
@@ -398,12 +432,13 @@ internal fun WearSuSFSAddPage(
                 }
                 if (section == WearSuSFSSection.Redirect) {
                     item {
-                        WearSettingsJumpPageWidget(
+                        WearSettingsTextFieldWidget(
                             spec,
                             stringResource(R.string.susfs_redirect_redirected_path),
-                            { navigator.open(WearRoute.SuSFSEntryField(1)) },
+                            redirected,
+                            { redirected = it },
                             icon = Icons.Rounded.AltRoute,
-                            description = redirected.ifBlank { default },
+                            placeholder = default,
                         )
                     }
                     item {
@@ -417,19 +452,18 @@ internal fun WearSuSFSAddPage(
                     }
                 }
                 if (section == WearSuSFSSection.Kstat && type == SusKstatType.Statically) {
-                    item { WearInfoCard(spec) { Text(stringResource(R.string.susfs_kstat_statically_fields)) } }
-                    SegmentedColumn(KstatFields.withIndex().toList(), { it.value }) { (index, label) ->
-                        WearSettingsJumpPageWidget(
+                    item { WearDescriptionText(spec, stringResource(R.string.susfs_kstat_statically_fields)) }
+                    SegmentedColumn(suSFSKstatFields.withIndex().toList(), { it.value }) { (index, label) ->
+                        WearSettingsTextFieldWidget(
                             spec,
                             stringResource(label),
-                            { navigator.open(WearRoute.SuSFSEntryField(index + 2)) },
+                            staticValues[index],
+                            { staticValues = staticValues.toMutableList().also { values -> values[index] = it } },
                             icon = Icons.Rounded.Storage,
-                            description = staticValues[index].ifBlank { default },
+                            placeholder = default,
                         )
                     }
                 }
-                item { WearSectionHeader(spec, stringResource(WearR.string.wear_operations)) }
-                item { WearActionButton(spec, Icons.Rounded.Save, stringResource(WearR.string.wear_save_path), saveEntries, enabled = !busy && !readingFile) }
             }
         }
     }

@@ -16,9 +16,7 @@
     <string name="wear_no_logs">No SU log entries</string>
     <string name="wear_refresh">Refresh</string>
     <string name="wear_module_file_unreadable">Cannot read the selected module ZIP</string>
-    <string name="wear_project_url" translatable="false">https://github.com/Baka-SU/BakaSU</string>
     <string name="wear_project_license" translatable="false">GPL-3.0</string>
-    <string name="wear_app_version" translatable="false">%1$s (%2$d)</string>
     <string name="wear_loading">Loading</string>
     <string name="wear_details">Details</string>
     <string name="wear_enable_module">Enable module</string>
@@ -46,6 +44,7 @@
     <string name="wear_phone">Open on phone</string>
     <string name="wear_close_panel">Close menu</string>
     <string name="wear_directory_unavailable">Cannot read this directory. Check storage access.</string>
+    <string name="wear_directory_save_failed">Cannot save to this directory</string>
     <string name="wear_file_exists">A file with this name already exists.</string>
     <string name="wear_parent_directory">Parent directory</string>
     <string name="wear_ui_scale" translatable="false">%1$.2fx</string>
@@ -68,22 +67,9 @@
     <string name="wear_settings_privileges_startup">Privileges and startup</string>
     <string name="wear_settings_manager_mounts">Manager and mounts</string>
     <string name="wear_settings_kernel_maintenance">Kernel maintenance</string>
-    <string name="wear_susfs_status_controls">Status and controls</string>
-    <string name="wear_susfs_backup_restore">Backup and restore</string>
     <string name="wear_filter_sort">Filter and sort</string>
     <string name="wear_sort">Sort</string>
     <string name="wear_susfs_backup_file_name" translatable="false">susfs_backup.json</string>
-    <string name="wear_palette_tonal_spot">Tonal Spot</string>
-    <string name="wear_palette_neutral">Neutral</string>
-    <string name="wear_palette_vibrant">Vibrant</string>
-    <string name="wear_palette_expressive">Expressive</string>
-    <string name="wear_palette_rainbow">Rainbow</string>
-    <string name="wear_palette_fruit_salad">Fruit Salad</string>
-    <string name="wear_palette_monochrome">Monochrome</string>
-    <string name="wear_palette_fidelity">Fidelity</string>
-    <string name="wear_palette_content">Content</string>
-    <string name="wear_color_spec_2021">Spec 2021</string>
-    <string name="wear_color_spec_2025">Spec 2025</string>
     <string name="wear_module_information">Module information</string>
     <string name="wear_module_operations">Module actions</string>
     <string name="wear_description">Description</string>
@@ -100,11 +86,8 @@
     <string name="wear_catalog_summary">%1$s · %2$s</string>
     <string name="wear_labeled_value">%1$s: %2$s</string>
     <string name="wear_susfs_logging_hiding">Logging and hiding</string>
-    <string name="wear_susfs_entries">Configured paths</string>
     <string name="wear_system_information">System information</string>
-    <string name="wear_susfs_path_settings">Path settings</string>
     <string name="wear_save_configuration">Save configuration</string>
-    <string name="wear_save_path">Save path</string>
     <string name="wear_add_susfs_entry">Add %1$s</string>
     <string name="wear_install_module">Install module</string>
     <string name="wear_install_complete">Installation complete</string>
@@ -215,7 +198,6 @@
     <string name="wear_download_remove_message">Cancel this transfer and remove its task? Completed ZIP files will be kept.</string>
     <string name="wear_download_clear_all">Clear all</string>
     <string name="wear_download_clear_message">Cancel and remove all module download tasks? Completed ZIP files will be kept.</string>
-    <string name="wear_download_url_blocked">Download URL blocked</string>
     <string name="wear_download_record_missing">This download record is no longer available.</string>
     <string name="wear_download_file">File</string>
     <string name="wear_download_started">Started</string>
@@ -232,4 +214,30 @@
     <string name="wear_script_unsupported">One-shot scripts cannot be run or installed from the watch repository yet.</string>
     <string name="wear_non_watch_title">Watch build on this device</string>
     <string name="wear_non_watch_message">This APK is the Wear OS build of BakaSU, designed for watches. Install the Mobile APK on phones and tablets.</string>
+    <string name="wear_susfs_add_path">Add hidden path</string>
+    <string name="wear_susfs_add_kstat">Add Kstat entry</string>
+    <string name="wear_susfs_add_redirect">Add open redirect</string>
+    <string name="wear_susfs_add_map">Add hidden map</string>
+    <string name="wear_susfs_applied">Applied and saved.</string>
+    <string name="wear_susfs_saved_restart">Saved. Restart to apply.</string>
+    <string name="wear_susfs_incomplete">Not completed. Your draft is kept; kernel state may have changed. Check the configuration before trying again.</string>
+    <string name="wear_susfs_batch_effect">%1$s\nSuccessful entries were applied and saved.</string>
+    <string name="wear_susfs_batch_incomplete">%1$s\nSuccessful entries were applied and saved. Incomplete entries may have changed kernel state.</string>
+    <string name="wear_susfs_apply_save">Apply and save</string>
+    <string name="wear_susfs_logging_summary">Kernel logs for troubleshooting</string>
+    <string name="wear_susfs_avc_summary">Hide the su context in AVC logs</string>
+    <string name="wear_susfs_mounts_summary">Hide mounts; overrides manager unmount settings</string>
+    <string name="wear_susfs_delete_confirm">Delete this saved entry? Restart to apply the deletion.</string>
+    <string name="wear_susfs_disabled_title">SUSFS manager disabled</string>
+    <string name="wear_susfs_capability_missing_title">Kernel feature unavailable</string>
+    <string name="wear_susfs_capability_unknown_title">Kernel feature unconfirmed</string>
+    <string name="wear_susfs_map_warning_title">Map hiding limitations</string>
+    <string name="wear_susfs_capability_missing">The kernel did not report %1$s. Saving is disabled.</string>
+    <string name="wear_susfs_capability_unknown">Cannot confirm kernel capability %1$s from the reported features. Saving is disabled.</string>
+    <string name="wear_susfs_uid_unavailable">Unavailable in the current app list</string>
+    <string name="wear_susfs_uid_load_failed_reason">Failed to load the app list. Please try again.</string>
+
+    <string name="wear_susfs_empty_entries_hint">Pull for actions</string>
+    <string name="wear_managed_by">Managed by %1$s</string>
+    <string name="wear_template_name_empty">Template name cannot be empty</string>
 </resources>

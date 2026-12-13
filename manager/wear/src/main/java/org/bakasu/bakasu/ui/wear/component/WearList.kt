@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -40,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -59,6 +64,7 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -75,6 +81,8 @@ import org.bakasu.bakasu.wear.R as WearR
  * @author Hanhan_awa
  * @date 2026/10/1.
  */
+
+internal val LocalWearListFocus = compositionLocalOf<FocusRequester?> { null }
 
 /** Signals that a menu has closed so its page can release the held reveal. */
 val LocalWearPanelDismissals = compositionLocalOf { 0 }
@@ -97,6 +105,7 @@ fun WearList(
     isRefreshing: Boolean = false,
     isBusy: Boolean = false,
     onBack: (() -> Unit)? = null,
+    tonalFooter: Boolean = false,
     onConfirm: (() -> Unit)? = null,
     confirmLabel: String? = null,
     confirmIcon: ImageVector = Icons.Rounded.Check,
@@ -118,7 +127,13 @@ fun WearList(
 ) {
     val scope = rememberCoroutineScope()
     val subPageTitle = LocalWearSubPageTitle.current
-    val screenTimeText: (@Composable () -> Unit)? = timeText ?: subPageTitle?.let { title -> { WearTimeText(title) } }
+    val hint = LocalWearHintState.current
+    val hintPageActive = LocalWearHintPageActive.current
+    val hintOwner = remember { Any() }
+    DisposableEffect(hint, hintOwner) { onDispose { hint?.clear(hintOwner) } }
+    val hintAmount = animatedWearHintAmount(hint?.visible == true && hintPageActive && !LocalWearPanelHosted.current)
+    val titleContent: (@Composable () -> Unit)? = timeText ?: subPageTitle?.let { title -> { WearTimeText(title) } }
+    val screenTimeText: (@Composable () -> Unit)? = titleContent?.let { title -> { Box(Modifier.offset(y = WearOperationsHintSpace * hintAmount)) { title() } } }
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val flingBehavior = ScrollableDefaults.flingBehavior()
@@ -207,6 +222,18 @@ fun WearList(
             pullProgress.floatValue = 0f
         }
     }
+    val topTolerance = with(density) { 2.dp.roundToPx() }
+    val atTop = listState.layoutInfo.totalItemsCount == 0 || listState.isAtWearListStart(topTolerance)
+    SideEffect {
+        hint?.publish(
+            hintOwner,
+            available = onOpenPanel != null && hasOperationsPanel && onClosePanel == null,
+            atTop = atTop,
+            busy = isBusy || closingPanel || closePanelRequested,
+            active = hintPageActive && screenActive && !panelHosted,
+            title = subPageTitle ?: pageTitle,
+        )
+    }
     val animatedOffset by animateFloatAsState(
         pullOffset.floatValue,
         animationSpec = if (reduceMotion || pullOffset.floatValue != 0f) snap() else tween(180),
@@ -251,7 +278,7 @@ fun WearList(
         onPullEnd = { draggingPanel = false },
     )
     val loadingDescription = stringResource(WearR.string.wear_loading)
-    val hasFooterButton = !isLoading && (onBack != null || onClosePanel != null || onConfirm != null || backToTop)
+    val hasFooterButton = !isLoading && onClosePanel == null && (onBack != null || onConfirm != null || backToTop)
     val footerEnabled = (onConfirm == null || confirmEnabled) &&
         (onClosePanel != null || onConfirm != null || !backToTop || listState.canScrollBackward)
     val footerIcon = when {
@@ -311,27 +338,31 @@ fun WearList(
                     }
                 },
             ) {
-                TransformingLazyColumn(
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
-                    state = listState,
-                    contentPadding = contentPadding,
-                    verticalArrangement = Arrangement.spacedBy(itemSpacing, Alignment.Top),
-                    flingBehavior = ScrollableDefaults.flingBehavior(),
-                    rotaryScrollableBehavior = rotaryBehavior,
-                ) {
-                    if (pageTitle != null) {
-                        item { WearPageHeader(transformationSpec, pageTitle) }
-                    }
-                    content(transformationSpec)
-                    if (!configuration.isScreenRound && hasFooterButton) {
-                        item {
-                            WearPageFooterButton(
-                                onClick = onFooterClick,
-                                enabled = footerEnabled,
-                                icon = footerIcon,
-                                contentDescription = if (onConfirm != null) confirmLabel ?: footerDescription else footerDescription,
-                                label = confirmLabel.takeIf { onConfirm != null },
-                            )
+                val listFocus = remember { FocusRequester() }
+                CompositionLocalProvider(LocalWearListFocus provides listFocus) {
+                    TransformingLazyColumn(
+                        modifier = Modifier.fillMaxSize().clipToBounds().focusRequester(listFocus),
+                        state = listState,
+                        contentPadding = contentPadding,
+                        verticalArrangement = Arrangement.spacedBy(itemSpacing, Alignment.Top),
+                        flingBehavior = ScrollableDefaults.flingBehavior(),
+                        rotaryScrollableBehavior = rotaryBehavior,
+                    ) {
+                        if (pageTitle != null) {
+                            item { WearPageHeader(transformationSpec, pageTitle) }
+                        }
+                        content(transformationSpec)
+                        if (!configuration.isScreenRound && hasFooterButton) {
+                            item {
+                                WearPageFooterButton(
+                                    onClick = onFooterClick,
+                                    enabled = footerEnabled,
+                                    tonal = tonalFooter,
+                                    icon = footerIcon,
+                                    contentDescription = if (onConfirm != null) confirmLabel ?: footerDescription else footerDescription,
+                                    label = confirmLabel.takeIf { onConfirm != null },
+                                )
+                            }
                         }
                     }
                 }
@@ -378,6 +409,7 @@ fun WearList(
                 edgeButton = {
                     EdgeButton(
                         enabled = footerEnabled,
+                        colors = if (tonalFooter) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
                         onClick = onFooterClick,
                         // Let drags on the edge button scroll the list.
                         modifier = Modifier.scrollable(

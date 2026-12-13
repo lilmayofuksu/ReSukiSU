@@ -17,11 +17,14 @@ import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.twotone.Error
+import androidx.compose.material.icons.twotone.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -39,7 +42,10 @@ import org.bakasu.bakasu.BuildConfig
 import org.bakasu.bakasu.Natives.KernelPatchImplementation
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.domain.model.HomeDashboardState
+import org.bakasu.bakasu.domain.model.ManagerUpdateChannel
+import org.bakasu.bakasu.domain.model.ManagerUpdateInfo
 import org.bakasu.bakasu.ui.component.rememberCustomDialog
+import org.bakasu.bakasu.ui.wear.LocalWearDynamicScheme
 import org.bakasu.bakasu.ui.wear.WearManagerScreen
 import org.bakasu.bakasu.ui.wear.component.WearChip
 import org.bakasu.bakasu.ui.wear.component.WearChipEmphasis
@@ -49,11 +55,9 @@ import org.bakasu.bakasu.ui.wear.component.WearList
 import org.bakasu.bakasu.ui.wear.component.WearNoticeDialog
 import org.bakasu.bakasu.ui.wear.component.WearPageHeader
 import org.bakasu.bakasu.ui.wear.component.WearSectionHeader
-import org.bakasu.bakasu.ui.wear.component.WearStatusItem
-import org.bakasu.bakasu.ui.wear.component.WearStatusTone
+import org.bakasu.bakasu.ui.wear.component.rememberWearManagerUpdateDialog
 import org.bakasu.bakasu.ui.wear.component.settings.WearSettingsJumpPageWidget
 import org.bakasu.bakasu.ui.wear.component.wearDialogContentPadding
-import org.bakasu.bakasu.ui.wear.component.wearStatusColors
 import org.bakasu.bakasu.wear.R as WearR
 
 /**
@@ -61,18 +65,21 @@ import org.bakasu.bakasu.wear.R as WearR
  * @date 2026/10/1.
  */
 
+// Wear Material 3 has no warning role; this pair provides about 12:1 contrast.
+private val WarningContainer = Color(0xFFFFD54F)
+private val OnWarningContainer = Color(0xFF231B00)
+
 /** A Home notice: a one-line [title] on the page, with the full [message] in its dialog. */
 private data class WearHomeWarning(
     val title: Int,
     val message: String,
-    val tone: WearStatusTone,
+    val isError: Boolean = false,
     val onAction: (() -> Unit)? = null,
 )
 
 @Composable
 internal fun WearHomePage(
     state: HomeDashboardState,
-    error: String?,
     onBack: () -> Unit,
     onOpenPanel: () -> Unit,
     listState: TransformingLazyColumnState = rememberTransformingLazyColumnState(),
@@ -90,10 +97,10 @@ internal fun WearHomePage(
     val warnings = buildList {
         // Warn on non-watch devices without blocking use of a sideloaded Wear APK.
         if (!LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)) {
-            add(WearHomeWarning(WearR.string.wear_non_watch_title, stringResource(WearR.string.wear_non_watch_message), WearStatusTone.WARNING))
+            add(WearHomeWarning(WearR.string.wear_non_watch_title, stringResource(WearR.string.wear_non_watch_message)))
         }
         if (status.ksuVersion != null && !status.isRootAvailable) {
-            add(WearHomeWarning(WearR.string.wear_warning_root, stringResource(R.string.grant_root_failed), WearStatusTone.ERROR))
+            add(WearHomeWarning(WearR.string.wear_warning_root, stringResource(R.string.grant_root_failed), isError = true))
         }
         if (status.isManager && status.kernelUAPIVersion != status.managerUAPIVersion) {
             val kernelInstall = status.lkmMode == true && (status.kernelUAPIVersion ?: 1) <= status.managerUAPIVersion
@@ -108,36 +115,37 @@ internal fun WearHomePage(
                 WearHomeWarning(
                     WearR.string.wear_warning_version_mismatch,
                     stringResource(message),
-                    WearStatusTone.ERROR,
-                    onInstall.takeIf { kernelInstall },
+                    isError = true,
+                    onAction = onInstall.takeIf { kernelInstall && !status.isLateLoadMode },
                 ),
             )
         }
-        if (BuildConfig.DEBUG) add(WearHomeWarning(WearR.string.wear_warning_debug, stringResource(R.string.debug_version_notice), WearStatusTone.WARNING))
+        if (BuildConfig.DEBUG) add(WearHomeWarning(WearR.string.wear_warning_debug, stringResource(R.string.debug_version_notice)))
         if (BuildConfig.IS_PR_BUILD || status.isPrBuild) {
-            add(WearHomeWarning(WearR.string.wear_warning_pr_build, stringResource(R.string.home_pr_build_warning), WearStatusTone.WARNING))
+            add(WearHomeWarning(WearR.string.wear_warning_pr_build, stringResource(R.string.home_pr_build_warning)))
         }
         if (status.kernelPatchImplementation == KernelPatchImplementation.OFFICIAL) {
-            add(WearHomeWarning(WearR.string.wear_warning_apatch, stringResource(R.string.conflict_with_apatch), WearStatusTone.WARNING))
+            add(WearHomeWarning(WearR.string.wear_warning_apatch, stringResource(R.string.conflict_with_apatch)))
         }
         if (!status.isOfficialSignature) {
             add(
                 WearHomeWarning(
                     WearR.string.wear_warning_unofficial,
                     stringResource(R.string.unofficial_version_notice, stringResource(R.string.app_name)),
-                    WearStatusTone.WARNING,
                 ),
             )
         }
     }
+    var selectedUpdate by remember { mutableStateOf<ManagerUpdateInfo?>(null) }
+    val updateDialog = rememberWearManagerUpdateDialog(selectedUpdate)
     var shownWarning by remember { mutableStateOf<WearHomeWarning?>(null) }
     val warningDialog = rememberCustomDialog { dismiss ->
         val warning = shownWarning ?: return@rememberCustomDialog
         val action = warning.onAction
         val icon: @Composable () -> Unit = {
             WearDialogIcon(
-                if (warning.tone == WearStatusTone.ERROR) Icons.Rounded.Error else Icons.Rounded.Warning,
-                tint = if (warning.tone == WearStatusTone.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                if (warning.isError) Icons.Rounded.Error else Icons.Rounded.Warning,
+                tint = if (warning.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
         }
         if (action != null) {
@@ -188,6 +196,54 @@ internal fun WearHomePage(
                     }
                 }
             }
+            listOfNotNull(state.stableManagerUpdate, state.betaManagerUpdate).forEach { update ->
+                item {
+                    val scheme = LocalWearDynamicScheme.current
+                    val inverseSurface = remember(scheme) { Color(scheme.inverseSurface) }
+                    val inverseOnSurface = remember(scheme) { Color(scheme.inverseOnSurface) }
+                    val stable = update.channel == ManagerUpdateChannel.STABLE
+                    WearSettingsJumpPageWidget(
+                        spec = spec,
+                        title = stringResource(if (stable) R.string.manager_update_stable else R.string.manager_update_beta),
+                        description = stringResource(
+                            if (stable) R.string.new_version_available else R.string.beta_version_available,
+                            update.versionCode,
+                        ),
+                        icon = Icons.TwoTone.Info,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = inverseSurface,
+                            contentColor = inverseOnSurface,
+                            secondaryContentColor = inverseOnSurface,
+                            iconColor = inverseOnSurface,
+                        ),
+                        onClick = {
+                            selectedUpdate = update
+                            updateDialog.show()
+                        },
+                    )
+                }
+            }
+            if (state.isBetaManagerUpdateCheckFailed) {
+                item {
+                    val colors = MaterialTheme.colorScheme
+                    val failureMessage = stringResource(R.string.beta_update_check_failed)
+                    WearSettingsJumpPageWidget(
+                        spec = spec,
+                        title = stringResource(R.string.beta_update_check_failed),
+                        icon = Icons.TwoTone.Error,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.onErrorContainer,
+                            secondaryContentColor = colors.onErrorContainer,
+                            iconColor = colors.onErrorContainer,
+                        ),
+                        onClick = {
+                            shownWarning = WearHomeWarning(R.string.manager_update_beta, failureMessage, isError = true)
+                            warningDialog.show()
+                        },
+                    )
+                }
+            }
             item {
                 val working = status.ksuVersion != null
                 WearChip(
@@ -226,7 +282,7 @@ internal fun WearHomePage(
                         else -> Icons.Rounded.Block
                     },
                     emphasis = if (working) WearChipEmphasis.HIGH else WearChipEmphasis.ERROR,
-                    onClick = onInstall.takeIf { status.isRootAvailable || status.kernelVersion.isGKI() },
+                    onClick = onInstall.takeIf { !status.isLateLoadMode && (status.isRootAvailable || status.kernelVersion.isGKI()) },
                 )
             }
             item { WearSectionHeader(spec, stringResource(R.string.home_version_info)) }
@@ -234,7 +290,6 @@ internal fun WearHomePage(
             item { WearSectionHeader(spec, stringResource(R.string.home_status_info)) }
             wearStatusInfoItems(spec, state, unknown, seccomp, managers)
         }
-        if (!error.isNullOrBlank()) item { WearStatusItem(spec, Icons.Rounded.Error, error, tone = WearStatusTone.ERROR, centered = false) }
     }
 }
 
@@ -264,15 +319,17 @@ private fun TransformingLazyColumnItemScope.WearWarningBar(
     warning: WearHomeWarning,
     onClick: () -> Unit,
 ) {
-    val (container, content) = wearStatusColors(warning.tone)
+    val colors = MaterialTheme.colorScheme
+    val container = if (warning.isError) colors.errorContainer else WarningContainer
+    val content = if (warning.isError) colors.onErrorContainer else OnWarningContainer
     WearSettingsJumpPageWidget(
         spec = spec,
         title = stringResource(warning.title),
         onClick = onClick,
-        icon = if (warning.tone == WearStatusTone.ERROR) Icons.Rounded.Error else Icons.Rounded.Warning,
+        icon = if (warning.isError) Icons.Rounded.Error else Icons.Rounded.Warning,
         description = stringResource(WearR.string.wear_tap_to_view),
         colors = ButtonDefaults.buttonColors(
-            containerColor = container ?: MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = container,
             contentColor = content,
             secondaryContentColor = content,
             iconColor = content,

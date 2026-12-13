@@ -113,6 +113,7 @@ fun WearSearchPage(
                     WearModuleSwipeActions(
                         spec,
                         scrolling = listState.isScrollInProgress,
+                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                         primary = WearIconAction(Icons.Rounded.Delete, stringResource(R.string.delete), { viewModel.remove(previous) }, destructive = true),
                     ) {
                         WearActionButton(Icons.Rounded.History, previous, { submit(previous) }, colors = ButtonDefaults.filledTonalButtonColors())

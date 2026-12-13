@@ -124,6 +124,8 @@ fun TransformingLazyColumnItemScope.WearActionButton(
     compact: Boolean = false,
     largeIcon: Boolean = false,
     isLoading: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     WearRefreshItem(transformationSpec, Modifier.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)) {
         WearActionButton(
@@ -134,6 +136,8 @@ fun TransformingLazyColumnItemScope.WearActionButton(
             compact = compact,
             largeIcon = largeIcon,
             isLoading = isLoading,
+            onLongClick = onLongClick,
+            onLongClickLabel = onLongClickLabel,
             transformation = SurfaceTransformation(transformationSpec),
         )
     }
@@ -152,15 +156,31 @@ fun WearActionButton(
     largeIcon: Boolean = false,
     isLoading: Boolean = false,
     transformation: SurfaceTransformation? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
         modifier = modifier.fillMaxWidth().wearCompactRow(compact),
         transformation = transformation,
         colors = colors,
         contentPadding = if (largeIcon) ButtonDefaults.ButtonWithLargeIconContentPadding else ButtonDefaults.ContentPadding,
-        icon = icon?.let { { if (isLoading) WearLoadingIndicator(Modifier.size(ButtonDefaults.IconSize)) else Icon(it, contentDescription = null, modifier = Modifier.size(if (largeIcon) ButtonDefaults.LargeIconSize else ButtonDefaults.IconSize)) } },
+        icon = icon?.let {
+            {
+                if (isLoading) {
+                    WearLoadingIndicator(Modifier.size(ButtonDefaults.IconSize))
+                } else {
+                    Icon(
+                        it,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (largeIcon) ButtonDefaults.LargeIconSize else ButtonDefaults.IconSize),
+                    )
+                }
+            }
+        },
         secondaryLabel = secondaryText?.let { text -> { WearAutoMarqueeText(text, maxLines = 2) } },
     ) { WearAutoMarqueeText(label) }
 }
@@ -173,12 +193,18 @@ fun WearBadge(
     contentColor: Color = MaterialTheme.colorScheme.onTertiary,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyExtraSmall,
     horizontalPadding: androidx.compose.ui.unit.Dp = 4.dp,
+    marquee: Boolean = false,
 ) {
+    val badgeModifier = modifier
+        .background(containerColor, MaterialTheme.shapes.extraSmall)
+        .padding(horizontal = horizontalPadding)
+    if (marquee) {
+        WearAutoMarqueeText(text, modifier = badgeModifier, color = contentColor, style = style)
+        return
+    }
     Text(
         text,
-        modifier = modifier
-            .background(containerColor, MaterialTheme.shapes.extraSmall)
-            .padding(horizontal = horizontalPadding),
+        modifier = badgeModifier,
         color = contentColor,
         style = style,
         maxLines = 1,
@@ -186,7 +212,12 @@ fun WearBadge(
 }
 
 @Composable
-fun TransformingLazyColumnItemScope.WearEmptyState(transformationSpec: TransformationSpec, icon: ImageVector, text: String) {
+fun TransformingLazyColumnItemScope.WearEmptyState(
+    transformationSpec: TransformationSpec,
+    icon: ImageVector,
+    text: String,
+    hint: String? = null,
+) {
     WearScaledItem(transformationSpec) {
         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.LargeIconSize))
@@ -196,6 +227,15 @@ fun TransformingLazyColumnItemScope.WearEmptyState(transformationSpec: Transform
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
+            if (hint != null) {
+                Text(
+                    hint,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 8.dp, end = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

@@ -24,6 +24,7 @@
     <string name="wear_system_picker">系统选择器</string>
     <string name="wear_phone">在手机上打开</string>
     <string name="wear_directory_unavailable">无法读取此目录，请检查存储访问权限。</string>
+    <string name="wear_directory_save_failed">无法保存到此目录</string>
     <string name="wear_file_exists">已存在同名文件。</string>
     <string name="wear_parent_directory">上级目录</string>
     <string name="wear_file_name">文件名</string>
@@ -46,8 +47,6 @@
     <string name="wear_settings_privileges_startup">权限与启动</string>
     <string name="wear_settings_manager_mounts">管理器与挂载</string>
     <string name="wear_settings_kernel_maintenance">内核维护</string>
-    <string name="wear_susfs_status_controls">状态与开关</string>
-    <string name="wear_susfs_backup_restore">备份与恢复</string>
     <string name="wear_filter_sort">筛选与排序</string>
     <string name="wear_sort">排序</string>
     <string name="wear_details">详细信息</string>
@@ -61,17 +60,6 @@
     <string name="wear_uninstall_message">模块将在重启后移除。</string>
     <string name="wear_metamodule_uninstall_message">这会影响所有模块，元模块提供的功能（如挂载）将不再工作。</string>
     <string name="wear_settings_selinux_hide_summary">阻止应用检测</string>
-    <string name="wear_palette_tonal_spot">Tonal Spot</string>
-    <string name="wear_palette_neutral">Neutral</string>
-    <string name="wear_palette_vibrant">Vibrant</string>
-    <string name="wear_palette_expressive">Expressive</string>
-    <string name="wear_palette_rainbow">Rainbow</string>
-    <string name="wear_palette_fruit_salad">Fruit Salad</string>
-    <string name="wear_palette_monochrome">Monochrome</string>
-    <string name="wear_palette_fidelity">Fidelity</string>
-    <string name="wear_palette_content">Content</string>
-    <string name="wear_color_spec_2021">Spec 2021</string>
-    <string name="wear_color_spec_2025">Spec 2025</string>
     <string name="wear_module_information">模块信息</string>
     <string name="wear_module_operations">模块操作</string>
     <string name="wear_description">描述</string>
@@ -88,11 +76,8 @@
     <string name="wear_catalog_summary">%1$s · %2$s</string>
     <string name="wear_labeled_value">%1$s: %2$s</string>
     <string name="wear_susfs_logging_hiding">日志与隐藏</string>
-    <string name="wear_susfs_entries">路径列表</string>
     <string name="wear_system_information">系统信息</string>
-    <string name="wear_susfs_path_settings">路径设置</string>
     <string name="wear_save_configuration">保存配置</string>
-    <string name="wear_save_path">保存路径</string>
     <string name="wear_add_susfs_entry">新增%1$s</string>
     <string name="wear_install_module">安装模块</string>
     <string name="wear_install_complete">安装完成</string>
@@ -205,7 +190,6 @@
     <string name="wear_download_remove_message">取消此下载并移除任务？已完成的 ZIP 文件将保留。</string>
     <string name="wear_download_clear_all">全部清除</string>
     <string name="wear_download_clear_message">取消并移除所有模块下载任务？已完成的 ZIP 文件将保留。</string>
-    <string name="wear_download_url_blocked">下载地址被阻止</string>
     <string name="wear_download_record_missing">下载记录已丢失。</string>
     <string name="wear_download_file">文件</string>
     <string name="wear_download_started">开始时间</string>
@@ -222,4 +206,30 @@
     <string name="wear_script_unsupported">暂不支持从手表仓库运行或安装一次性脚本。</string>
     <string name="wear_non_watch_title">此设备运行的是手表版</string>
     <string name="wear_non_watch_message">此 APK 是 BakaSU 的 Wear OS 手表版本，为手表设计。手机和平板请改装 Mobile 版 APK。</string>
+    <string name="wear_susfs_add_path">添加隐藏路径</string>
+    <string name="wear_susfs_add_kstat">添加 Kstat 条目</string>
+    <string name="wear_susfs_add_redirect">添加打开重定向</string>
+    <string name="wear_susfs_add_map">添加隐藏映射</string>
+    <string name="wear_susfs_applied">已应用并保存。</string>
+    <string name="wear_susfs_saved_restart">已保存，重启后生效。</string>
+    <string name="wear_susfs_incomplete">操作未完成，已保留草稿；内核状态可能已改变，请核对配置后再试。</string>
+    <string name="wear_susfs_batch_effect">%1$s\n成功条目已应用并保存。</string>
+    <string name="wear_susfs_batch_incomplete">%1$s\n成功条目已应用并保存；未完成条目的内核状态可能已改变。</string>
+    <string name="wear_susfs_apply_save">应用并保存</string>
+    <string name="wear_susfs_logging_summary">记录内核日志，供排查问题</string>
+    <string name="wear_susfs_avc_summary">隐藏 AVC 日志中的 su 上下文</string>
+    <string name="wear_susfs_mounts_summary">隐藏挂载；会忽略管理器的卸载设置</string>
+    <string name="wear_susfs_delete_confirm">删除此已保存的条目？重启后删除才会生效。</string>
+    <string name="wear_susfs_disabled_title">SUSFS 管理器已关闭</string>
+    <string name="wear_susfs_capability_missing_title">内核能力缺失</string>
+    <string name="wear_susfs_capability_unknown_title">内核能力未知</string>
+    <string name="wear_susfs_map_warning_title">隐藏映射限制</string>
+    <string name="wear_susfs_capability_missing">内核未报告 %1$s，无法保存此项。</string>
+    <string name="wear_susfs_capability_unknown">无法从支持功能中确认内核能力 %1$s，无法保存此项。</string>
+    <string name="wear_susfs_uid_unavailable">当前应用列表中不可用</string>
+    <string name="wear_susfs_uid_load_failed_reason">应用列表加载失败，请重试。</string>
+
+    <string name="wear_susfs_empty_entries_hint">下拉打开操作</string>
+    <string name="wear_managed_by">由 %1$s 管理</string>
+    <string name="wear_template_name_empty">模板名字不能为空</string>
 </resources>

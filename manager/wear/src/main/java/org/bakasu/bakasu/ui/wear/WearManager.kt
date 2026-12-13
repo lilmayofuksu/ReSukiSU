@@ -3,9 +3,9 @@ package org.bakasu.bakasu.ui.wear
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,26 +20,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreProvider
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -54,20 +57,22 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.HorizontalPagerScaffold
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.PagerScaffoldDefaults
-import androidx.wear.compose.navigation3.rememberSwipeDismissableSceneStrategy
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import org.bakasu.bakasu.R
+import org.bakasu.bakasu.data.shortcut.WearModuleShortcutRepository
 import org.bakasu.bakasu.domain.model.CatalogModule
 import org.bakasu.bakasu.domain.model.FlashOperation
 import org.bakasu.bakasu.domain.model.HomeDashboardState
 import org.bakasu.bakasu.domain.model.InstalledModule
 import org.bakasu.bakasu.domain.model.LkmSelection
-import org.bakasu.bakasu.domain.model.SuperUserLoadFailure
 import org.bakasu.bakasu.domain.usecase.FindModuleUpdateSourceUseCase
 import org.bakasu.bakasu.domain.usecase.ResolveInstalledModuleIconUseCase
-import org.bakasu.bakasu.ui.theme.ThemeConfig
+import org.bakasu.bakasu.ui.theme.SharedThemeConfig
 import org.bakasu.bakasu.ui.util.ActivityResumeEffect
+import org.bakasu.bakasu.ui.util.rememberTemplateImport
 import org.bakasu.bakasu.ui.viewmodel.DynamicManagerOperation
 import org.bakasu.bakasu.ui.viewmodel.DynamicManagerUiAction
 import org.bakasu.bakasu.ui.viewmodel.DynamicManagerUiEvent
@@ -104,21 +109,24 @@ import org.bakasu.bakasu.ui.wear.component.LocalWearToast
 import org.bakasu.bakasu.ui.wear.component.WearAnimatedPage
 import org.bakasu.bakasu.ui.wear.component.WearBackground
 import org.bakasu.bakasu.ui.wear.component.WearDialogIcon
+import org.bakasu.bakasu.ui.wear.component.WearEmptyState
 import org.bakasu.bakasu.ui.wear.component.WearErrorDialog
 import org.bakasu.bakasu.ui.wear.component.WearHorizontalPageIndicator
 import org.bakasu.bakasu.ui.wear.component.WearHorizontalPager
+import org.bakasu.bakasu.ui.wear.component.WearList
 import org.bakasu.bakasu.ui.wear.component.WearLoadingScreen
-import org.bakasu.bakasu.ui.wear.component.WearManagerUpdateDialog
 import org.bakasu.bakasu.ui.wear.component.WearMessageDialog
 import org.bakasu.bakasu.ui.wear.component.WearOperationsBackHandler
-import org.bakasu.bakasu.ui.wear.component.WearOperationsHint
+import org.bakasu.bakasu.ui.wear.component.WearOperationsHintOverlay
+import org.bakasu.bakasu.ui.wear.component.WearOperationsHintRegistry
 import org.bakasu.bakasu.ui.wear.component.WearOperationsHintSpace
 import org.bakasu.bakasu.ui.wear.component.WearOperationsHost
 import org.bakasu.bakasu.ui.wear.component.WearSearchPage
 import org.bakasu.bakasu.ui.wear.component.WearSwipeToDismissBox
-import org.bakasu.bakasu.ui.wear.component.WearTextInputPage
 import org.bakasu.bakasu.ui.wear.component.WearTimeText
 import org.bakasu.bakasu.ui.wear.component.WearTimeTitleLayout
+import org.bakasu.bakasu.ui.wear.component.isAtWearListStart
+import org.bakasu.bakasu.ui.wear.component.rememberWearOperationsSceneStrategy
 import org.bakasu.bakasu.ui.wear.screen.flash.WearAk3InstallPage
 import org.bakasu.bakasu.ui.wear.screen.flash.WearFlashPage
 import org.bakasu.bakasu.ui.wear.screen.flash.WearInstallPage
@@ -136,7 +144,6 @@ import org.bakasu.bakasu.ui.wear.screen.main.WearSettingsPage
 import org.bakasu.bakasu.ui.wear.screen.main.WearSuperUserPage
 import org.bakasu.bakasu.ui.wear.screen.module.WearAddRepositoryPage
 import org.bakasu.bakasu.ui.wear.screen.module.WearAffectedAppsPage
-import org.bakasu.bakasu.ui.wear.screen.module.WearAppActionsRoute
 import org.bakasu.bakasu.ui.wear.screen.module.WearAppDetail
 import org.bakasu.bakasu.ui.wear.screen.module.WearAppProfileCustomRoute
 import org.bakasu.bakasu.ui.wear.screen.module.WearAppProfileModeRoute
@@ -151,6 +158,7 @@ import org.bakasu.bakasu.ui.wear.screen.module.WearModuleInstallConfirmDialog
 import org.bakasu.bakasu.ui.wear.screen.module.WearModuleRepoPage
 import org.bakasu.bakasu.ui.wear.screen.module.WearModuleRepoSearchPage
 import org.bakasu.bakasu.ui.wear.screen.module.WearModuleRepoSortPage
+import org.bakasu.bakasu.ui.wear.screen.module.WearModuleShortcutAddPage
 import org.bakasu.bakasu.ui.wear.screen.module.WearModuleUpdatePage
 import org.bakasu.bakasu.ui.wear.screen.module.WearOnlineModulePage
 import org.bakasu.bakasu.ui.wear.screen.module.WearOnlineModuleSectionPage
@@ -162,16 +170,12 @@ import org.bakasu.bakasu.ui.wear.screen.module.WearTemplatePage
 import org.bakasu.bakasu.ui.wear.screen.module.finishTemplateChoice
 import org.bakasu.bakasu.ui.wear.screen.module.rememberWearModuleInstaller
 import org.bakasu.bakasu.ui.wear.screen.module.rememberWearRepositoryLoading
-import org.bakasu.bakasu.ui.wear.screen.module.rememberWearTemplateImport
 import org.bakasu.bakasu.ui.wear.screen.module.rememberWearTemplateLoading
-import org.bakasu.bakasu.ui.wear.screen.module.submitTemplateChoiceSearch
-import org.bakasu.bakasu.ui.wear.screen.module.submitTemplateSearch
 import org.bakasu.bakasu.ui.wear.screen.profile.WearAllowlistBackupPage
 import org.bakasu.bakasu.ui.wear.screen.search.WearAppSearchResults
 import org.bakasu.bakasu.ui.wear.screen.search.WearModuleSearchResults
 import org.bakasu.bakasu.ui.wear.screen.settings.WearAboutDetail
 import org.bakasu.bakasu.ui.wear.screen.settings.WearAddUmountPage
-import org.bakasu.bakasu.ui.wear.screen.settings.WearColorHexPage
 import org.bakasu.bakasu.ui.wear.screen.settings.WearColorPage
 import org.bakasu.bakasu.ui.wear.screen.settings.WearCustomColorPage
 import org.bakasu.bakasu.ui.wear.screen.settings.WearDpiPage
@@ -206,13 +210,14 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
     val homeViewModel = koinViewModel<HomeViewModel>()
     val superUserViewModel = koinViewModel<SuperUserViewModel>()
     val moduleViewModel = koinViewModel<ModuleViewModel>()
+    val shortcuts = koinInject<WearModuleShortcutRepository>()
     // Shared by the repository list and its search page, which are separate routes.
     val moduleRepoViewModel = koinViewModel<ModuleRepoViewModel>()
     val umountViewModel = koinViewModel<UmountManagerScreenViewModel>()
     val umount by umountViewModel.state.collectAsStateWithLifecycle()
     val templateViewModel = koinViewModel<TemplateViewModel>()
     val templates by templateViewModel.uiState.collectAsStateWithLifecycle()
-    val importTemplates = rememberWearTemplateImport(templateViewModel)
+    val importTemplates = rememberTemplateImport(templateViewModel) { toast.show(it) }
     val sulogViewModel = koinViewModel<SulogViewModel>()
     val dynamicManagerViewModel = koinViewModel<DynamicManagerViewModel>()
     val settingsViewModel = koinViewModel<SettingsViewModel>()
@@ -222,7 +227,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
     val linkTransfer by linkViewModel.transfer.collectAsStateWithLifecycle()
     val linkPermissionRequest by linkViewModel.permissionRequest.collectAsStateWithLifecycle()
     val showLinkLoading = linkLoading && linkTransfer == null && linkPermissionRequest == null
-    val themeConfig = koinInject<ThemeConfig>()
+    val themeConfig = koinInject<SharedThemeConfig>()
     val preferences by preferenceViewModel.state.collectAsStateWithLifecycle()
     var mainTitle by rememberSaveable { mutableIntStateOf(R.string.home) }
     val home by homeViewModel.uiState.collectAsStateWithLifecycle()
@@ -238,21 +243,13 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
 
     var settingsError by remember { mutableStateOf<String?>(null) }
     var settingsMessageResource by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
-    var moduleError by remember { mutableStateOf<String?>(null) }
-    var homeError by remember { mutableStateOf<String?>(null) }
     var logError by remember { mutableStateOf<String?>(null) }
-    var signatureSize by rememberSaveable { mutableStateOf("") }
-    var signatureHash by rememberSaveable { mutableStateOf("") }
     var colorDraft by rememberSaveable { mutableStateOf<FloatArray?>(null) }
     val operationFailedText = stringResource(R.string.operation_failed)
     val rebootToApplyText = stringResource(R.string.reboot_to_apply)
     val failedEnable = stringResource(R.string.module_failed_to_enable)
     val failedDisable = stringResource(R.string.module_failed_to_disable)
     val failedUninstall = stringResource(R.string.module_uninstall_failed)
-    // Missing root is explained by the home warning; other load failures show on the list.
-    val superuserError = superuser.loadFailure
-        ?.takeIf { it != SuperUserLoadFailure.ROOT_ACCESS_REQUIRED }
-        ?.let { stringResource(WearR.string.wear_load_failed) }
 
     // Settings feedback belongs to the page that caused it; navigating clears it.
     fun clearSettingsFeedback() {
@@ -264,19 +261,21 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
             clearSettingsFeedback()
             linkViewModel.onNavigation()
         },
-        // Search results live on their own page; leaving it clears the query of its list.
-        onLeave = { route ->
-            when (route) {
-                WearRoute.AppSearchResults -> superUserViewModel.dispatch(SuperUserUiAction.Search(""))
-                WearRoute.ModuleSearchResults -> moduleViewModel.dispatch(ModuleUiAction.Search(""))
-                WearRoute.ModuleRepo, WearRoute.ModuleRepoSearchResults -> moduleRepoViewModel.dispatch(ModuleRepoUiAction.Search(""))
-                WearRoute.LogSearchResults -> sulogViewModel.dispatch(SulogUiAction.Search(""))
-                WearRoute.TemplateSearchResults -> templateViewModel.dispatch(TemplateUiAction.Search(""))
-                else -> Unit
-            }
-        },
+        onLeave = { if (it == WearRoute.ModuleRepo) moduleRepoViewModel.dispatch(ModuleRepoUiAction.Search("")) },
         onExit = { activity?.finish() },
     )
+    // Navigation 3 invokes onPop only after a removed entry finishes its exit composition.
+    val searchCleanup = NavEntryDecorator<NavKey>(onPop = { key ->
+        when (key) {
+            WearRoute.AppSearchResults.toString() -> superUserViewModel.dispatch(SuperUserUiAction.Search(""))
+            WearRoute.ModuleSearchResults.toString() -> moduleViewModel.dispatch(ModuleUiAction.Search(""))
+            WearRoute.ModuleRepoSearchResults.toString() -> moduleRepoViewModel.dispatch(ModuleRepoUiAction.Search(""))
+            WearRoute.LogSearchResults.toString() -> sulogViewModel.dispatch(SulogUiAction.Search(""))
+            WearRoute.TemplateSearchResults.toString() -> templateViewModel.dispatch(TemplateUiAction.Search(""))
+            WearRoute.DynamicManagerSearchResults.toString() -> dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Search(""))
+            else -> Unit
+        }
+    }) { entry -> entry.Content() }
     fun open(route: WearRoute) {
         if (navigator.top != route) {
             when (route) {
@@ -295,7 +294,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
         navigator.open(route)
     }
     var templateBack by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var browserBack by remember { mutableStateOf<Pair<WearRoute.Browser, () -> Unit>?>(null) }
     fun back() {
+        if (navigator.top is WearRoute.Browser && browserBack?.first == navigator.top) {
+            browserBack?.second?.invoke()
+            return
+        }
         if (navigator.top is WearRoute.TemplateEditor && templateBack != null) templateBack?.invoke() else navigator.back()
     }
     val repositoryPageLoading = rememberWearRepositoryLoading(WearRoute.ModuleRepo in navigator.backStack, catalog.repositoryUrl) { moduleRepoViewModel.refresh() }
@@ -312,7 +316,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
     val moduleSearchInput = { open(WearRoute.ModuleSearch) }
     val logSearchInput = { open(WearRoute.LogSearch) }
 
-    val installer = rememberWearModuleInstaller(navigator, onPickFailed = { moduleError = operationFailedText }) {
+    val installer = rememberWearModuleInstaller(navigator, onPickFailed = { toast.show(operationFailedText) }) {
         moduleViewModel.dispatch(ModuleUiAction.MarkNeedRefresh)
         moduleViewModel.dispatch(ModuleUiAction.Refresh())
         homeViewModel.dispatch(HomeUiAction.Refresh(showIndicator = false))
@@ -343,20 +347,22 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
         superUserViewModel.dispatch(SuperUserUiAction.LoadInitialData)
         moduleViewModel.dispatch(ModuleUiAction.LoadInitialData)
     }
-    // Restored detail/filter/search destinations also need the process-local log repository.
     val logsActive = navigator.backStack.any { it == WearRoute.Logs || it == WearRoute.LogSearchResults }
-    ActivityResumeEffect(sulogViewModel, logsActive) {
+    LaunchedEffect(sulogViewModel, logsActive) {
         if (logsActive) sulogViewModel.dispatch(SulogUiAction.LoadInitialData)
     }
     val logsVisible = navigator.top == WearRoute.Logs || navigator.top == WearRoute.LogSearchResults || navigator.top == WearRoute.LogOptions
-    val logLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(sulogViewModel, logsVisible, logLifecycle) {
-        if (logsVisible) logLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { sulogViewModel.observeLive() }
+    ActivityResumeEffect(sulogViewModel, logsVisible) {
+        if (logsVisible) sulogViewModel.dispatch(SulogUiAction.RefreshLatest)
     }
     LaunchedEffect(sulogViewModel) {
         sulogViewModel.events.collect { event ->
             when (event) {
-                is SulogUiEvent.Error -> logError = event.message.ifBlank { resources.getString(R.string.operation_failed) }
+                is SulogUiEvent.Error -> {
+                    val message = event.message.ifBlank { operationFailedText }
+                    if (navigator.top == WearRoute.LogOptions) toast.show(message) else logError = message
+                }
+
                 SulogUiEvent.Enabled -> settingsViewModel.dispatch(SettingsUiAction.LoadFeatureSettings)
             }
         }
@@ -380,20 +386,19 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                     if (event.success) homeViewModel.dispatch(HomeUiAction.Refresh(showIndicator = false))
                 }
             }
-        } else {
-            signatureSize = ""
-            signatureHash = ""
         }
     }
-    LaunchedEffect(homeViewModel) {
-        homeViewModel.events.collect { event -> if (event is HomeUiEvent.Error) homeError = event.message }
+    LaunchedEffect(homeViewModel, toast) {
+        homeViewModel.events.collect { event ->
+            if (event is HomeUiEvent.Error && event.message.isNotBlank()) toast.show(event.message)
+        }
     }
     LaunchedEffect(moduleViewModel, rebootToApplyText, failedEnable, failedDisable, failedUninstall) {
         moduleViewModel.events.collect { event ->
             when (event) {
                 is ModuleUiEvent.Error -> toast.show(event.message)
 
-                ModuleUiEvent.RefreshCompleted -> moduleError = null
+                ModuleUiEvent.RefreshCompleted -> Unit
 
                 ModuleUiEvent.LocalNetworkPermissionRequired -> Unit
 
@@ -412,9 +417,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
 
                 is ModuleUiEvent.RemovedChanged -> {
                     if (event.successful) {
-                        moduleError = null
+                        val module = moduleViewModel.uiState.value.moduleList.firstOrNull { it.dirId == event.moduleId }
                         moduleViewModel.dispatch(ModuleUiAction.Refresh())
-                        if (event.removed) toast.show(rebootToApplyText)
+                        if (event.removed) {
+                            val cleaned = module == null || shortcuts.deleteAll(module.id)
+                            toast.show(if (cleaned) rebootToApplyText else operationFailedText)
+                        }
                         return@collect
                     }
                     val moduleName = moduleViewModel.uiState.value.moduleList
@@ -462,27 +470,41 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
         }
     }
 
-    WearManagerUpdateDialog(home.stableManagerUpdate ?: home.betaManagerUpdate)
     WearErrorDialog(settingsError?.ifBlank { operationFailedText }) { clearSettingsFeedback() }
-    WearModuleInstallConfirmDialog(installer)
+    WearModuleInstallConfirmDialog(installer) { toast.show(operationFailedText) }
     // Keep launch actions queued until the root-dependent navigation has its initial state.
     if (home.isInitialDataLoaded) {
         WearIntentDispatcher(intentChannel, navigator, installer)
     }
     val viewModelStores = rememberViewModelStoreProvider()
+    // The main menu's reveal drives both the page indicator and the pull-down hint in the title.
+    val mainPanelPull = remember { mutableFloatStateOf(0f) }
+    // 0 when the current main page has no operations menu or is scrolled away from the top;
+    // the pager interpolates the target and
+    // the tween smooths the snap at the end of a fling so the hint leaves in one motion.
+    val mainHintTarget = remember { mutableFloatStateOf(0f) }
+    // The pager blends between pages and navigation opens details, so both feed one animated value:
+    // leaving a page with a menu (by swipe or by opening a detail) collapses the hint in one motion.
+    val mainRoute = navigator.top ?: WearRoute.Main
+    val hintRegistry = remember { WearOperationsHintRegistry() }
+    val activeHint = hintRegistry[navigator.contentTop]
+    val rootScreenActive = androidx.wear.compose.foundation.LocalScreenIsActive.current
+    val hintTarget = when {
+        !rootScreenActive || mainRoute is WearRoute.Operations -> 0f
+        mainRoute == WearRoute.Main -> mainHintTarget.floatValue
+        activeHint?.state?.visible == true && home.systemStatus.isFullFeatured -> 1f
+        else -> 0f
+    }
+    val mainHintAmount by animateFloatAsState(
+        targetValue = hintTarget,
+        animationSpec = tween(240, easing = LinearEasing),
+        label = "wear-hint-amount",
+    )
+    val mainTitleText = stringResource(mainRoute.titleResource(mainTitle))
     WearTimeTitleLayout(navigator.top to mainTitle) {
         AppScaffold(
             timeText = {
-                val route = navigator.top ?: WearRoute.Main
-                val title = stringResource(route.titleResource(mainTitle))
-                if (route != WearRoute.Main || mainTitle != R.string.module) {
-                    WearTimeText(title)
-                    return@AppScaffold
-                }
-                Box(contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.offset(y = WearOperationsHintSpace)) { WearTimeText(title) }
-                    WearOperationsHint()
-                }
+                Box(Modifier.offset(y = WearOperationsHintSpace * mainHintAmount)) { WearTimeText(mainTitleText) }
             },
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -496,11 +518,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                         modifier = Modifier.fillMaxSize(),
                         backStack = navigator.backStack.filterNot { it is WearRoute.Operations },
                         onBack = { back() },
-                        sceneStrategies = listOf(rememberSwipeDismissableSceneStrategy(isUserSwipeEnabled = Build.VERSION.SDK_INT >= 36 || settings.enableSwipeDismiss)),
+                        sceneStrategies = listOf(rememberWearOperationsSceneStrategy(isUserSwipeEnabled = Build.VERSION.SDK_INT >= 36 || settings.enableSwipeDismiss && navigator.top !is WearRoute.Browser && !operationsOnTop)),
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(viewModelStores),
                             PageBaseDecorator,
+                            searchCleanup,
                         ),
                         entryProvider = withPageTransitions(
                             entryProvider {
@@ -512,24 +535,16 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         moduleIcons = moduleIcons,
                                         settings = settings,
                                         preferences = preferences,
-                                        homeError = homeError,
-                                        superuserError = superuserError,
-                                        moduleError = moduleError,
-                                        onHome = { action ->
-                                            if (action is HomeUiAction.Refresh) homeError = null
-                                            homeViewModel.dispatch(action)
-                                        },
+                                        onHome = homeViewModel::dispatch,
                                         onSuperUser = superUserViewModel::dispatch,
-                                        onModule = { action ->
-                                            if (action is ModuleUiAction.Refresh) moduleError = null
-                                            moduleViewModel.dispatch(action)
-                                        },
+                                        onModule = moduleViewModel::dispatch,
                                         onSettings = dispatchSettings,
                                         onOpen = ::open,
                                         onInstall = {
                                             open(if (home.canOpenPatchDirectly()) WearRoute.LkmInstall else WearRoute.KernelInstall)
                                         },
                                         onTitleChange = { mainTitle = it },
+                                        hintTarget = mainHintTarget,
                                         onWebUi = { linkViewModel.openWebUi(it.dirId, it.name) },
                                     )
                                 }
@@ -537,16 +552,25 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     WearModuleDetail(
                                         module = modules.moduleList.firstOrNull { it.id == route.id },
                                         artwork = moduleIcons[route.id],
-                                        error = moduleError,
                                         onBack = ::back,
                                         onEnabledChange = { id, enabled -> moduleViewModel.dispatch(ModuleUiAction.SetEnabled(id, enabled)) },
                                         onRemove = { id, removed -> moduleViewModel.dispatch(ModuleUiAction.SetRemoved(id, removed)) },
                                         onWebUi = { linkViewModel.openWebUi(it.dirId, it.name) },
                                         onExecute = { open(WearRoute.ModuleAction(it.dirId)) },
+                                        onAddShortcut = { module, type -> open(WearRoute.ModuleShortcutAdd(module.id, type)) },
                                         onUpdate = { open(WearRoute.ModuleUpdate(it.id)) },
-                                        onErrorShown = { moduleError = null },
                                         removalPending = modules.moduleList.firstOrNull { it.id == route.id }?.dirId in modules.pendingRemovals,
                                     )
+                                }
+                                entry<WearRoute.ModuleShortcutAdd> { route ->
+                                    val module = modules.moduleList.firstOrNull { it.id == route.id }
+                                    if (module != null) {
+                                        WearModuleShortcutAddPage(module, route, ::back)
+                                    } else {
+                                        WearList(isLoading = modules.isRefreshing, onBack = ::back) { spec ->
+                                            item { WearEmptyState(spec, Icons.Rounded.Extension, stringResource(R.string.repo_module_unavailable)) }
+                                        }
+                                    }
                                 }
                                 entry<WearRoute.ModuleAction> { route ->
                                     WearExecuteModulePage(route.id, ::back) { moduleViewModel.dispatch(ModuleUiAction.Refresh()) }
@@ -559,7 +583,8 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         installer::update,
                                         onChangelog = { open(WearRoute.ModuleChangelog(route.id)) },
                                         resolveUpdate = moduleViewModel::resolveUpdate,
-                                        isUpdateCurrent = moduleViewModel::isUpdateCurrent,
+                                        canInstallUpdate = moduleViewModel::canInstallUpdate,
+                                        removalPending = module?.dirId in modules.pendingRemovals,
                                         findSource = { module ->
                                             module.moduleUpdate?.let { findModuleUpdateSource(module.id, module.updateJson, it.zipUrl) }
                                         },
@@ -581,17 +606,19 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     ) { open(WearRoute.OnlineModule(it.moduleId, it.repositoryUrl)) }
                                 }
                                 entry<WearRoute.ModuleRepoSearch> {
-                                    WearModuleRepoSearchPage(moduleRepoViewModel, ::back, onSubmit = {
-                                        back()
-                                        open(WearRoute.ModuleRepoSearchResults)
-                                    }) { open(WearRoute.ModuleRepoSort) }
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.ModuleRepoSearch)
+                                        WearModuleRepoSearchPage(moduleRepoViewModel, ::back, onSubmit = {
+                                            submission.submit(WearRoute.ModuleRepoSearchResults, it) { query -> moduleRepoViewModel.dispatch(ModuleRepoUiAction.Search(query)) }
+                                        }) { open(WearRoute.ModuleRepoSort) }
+                                    }
                                 }
-                                entry<WearRoute.ModuleRepoSearchResults> {
+                                entry<WearRoute.ModuleRepoSearchResults>(clazzContentKey = { it.toString() }) {
                                     WearModuleRepoPage(
                                         moduleRepoViewModel,
                                         ::back,
-                                        { open(WearRoute.Operations(WearOperationsPage.Repository)) },
-                                        hasOperationsPanel = true,
+                                        onOpenPanel = null,
+                                        onEditSearch = { open(WearRoute.ModuleRepoSearch) },
                                         isPageLoading = repositoryPageLoading,
                                     ) { open(WearRoute.OnlineModule(it.moduleId, it.repositoryUrl)) }
                                 }
@@ -609,7 +636,11 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     WearOnlineModuleSectionPage(route.id, route.repositoryUrl, route.section, ::back, installer)
                                 }
                                 entry<WearRoute.OnlineModuleDownload> { route ->
-                                    WearModuleDownloadPage(route) { installer.downloaded(route, it) }
+                                    WearModuleDownloadPage(route) { uri ->
+                                        installer.downloaded(route, uri, moduleViewModel::canInstallUpdate) {
+                                            toast.show(resources.getString(R.string.repo_update_unverifiable))
+                                        }
+                                    }
                                 }
                                 entry<WearRoute.ModuleSort> {
                                     WearModulePanel(modules, ::back, moduleViewModel::dispatch)
@@ -638,17 +669,23 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     }
                                 }
                                 entry<WearRoute.ModuleSearch> {
-                                    WearSearchPage(stringResource(R.string.search_modules), "installed-modules", modules.search, ::back, onAdvanced = { open(WearRoute.ModuleSort) }) {
-                                        navigator.submitSearch(WearRoute.ModuleSearchResults, it) { query ->
-                                            moduleViewModel.dispatch(ModuleUiAction.Search(query))
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.ModuleSearch)
+                                        WearSearchPage(stringResource(R.string.search_modules), "installed-modules", modules.search, ::back, onAdvanced = { open(WearRoute.ModuleSort) }) {
+                                            submission.submit(WearRoute.ModuleSearchResults, it) { query ->
+                                                moduleViewModel.dispatch(ModuleUiAction.Search(query))
+                                            }
                                         }
                                     }
                                 }
-                                entry<WearRoute.ModuleSearchResults> {
+                                entry<WearRoute.ModuleSearchResults>(clazzContentKey = { it.toString() }) {
                                     WearModuleSearchResults(
                                         modules,
-                                        moduleError,
                                         onEdit = moduleSearchInput,
+                                        onWebUi = { linkViewModel.openWebUi(it.dirId, it.name) },
+                                        onExecute = { open(WearRoute.ModuleAction(it.dirId)) },
+                                        onAddShortcut = { module, type -> open(WearRoute.ModuleShortcutAdd(module.id, type)) },
+                                        moduleIcons = moduleIcons,
                                         onModuleClick = { open(WearRoute.Module(it)) },
                                         onBack = ::back,
                                     )
@@ -656,7 +693,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                 // Saved profiles already flow into the app list through ProfileRepository.
                                 entry<WearRoute.App> { route ->
                                     val group = superuser.appGroupList.firstOrNull {
-                                        it.uid == route.uid && it.primaryPackageName == route.packageName
+                                        it.uid == route.uid && it.profileKey == route.packageName
                                     }
                                     WearAppDetail(
                                         group = group,
@@ -668,15 +705,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                 entry<WearRoute.AffectedApps> { route ->
                                     WearAffectedAppsPage(route.uid, route.packageName, onBack = ::back)
                                 }
-                                entry<WearRoute.AppActions> { route ->
-                                    WearAppActionsRoute(route.uid, route.packageName, onBack = ::back)
-                                }
                                 entry<WearRoute.AppProfileMode> { route ->
                                     WearAppProfileModeRoute(
                                         route.uid,
                                         route.packageName,
                                         superuser.appGroupList.firstOrNull {
-                                            it.uid == route.uid && it.primaryPackageName == route.packageName
+                                            it.uid == route.uid && it.profileKey == route.packageName
                                         }?.mainApp?.label ?: route.packageName,
                                         // A save may finish after Back has already started closing this page.
                                         onBack = { if (navigator.top == route) back() },
@@ -688,6 +722,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         route.uid,
                                         route.packageName,
                                         onBack = { if (navigator.top == route) back() },
+                                        onViewTemplate = { if (navigator.top == route) open(WearRoute.TemplateEditor(it, true, false)) },
                                         templateViewModel = templateViewModel,
                                         isPageLoading = templateLoading.loading,
                                         isManualRefreshing = templateLoading.refreshing,
@@ -695,8 +730,11 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     )
                                 }
                                 entry<WearRoute.AppProfileTemplateSearch> { route ->
-                                    WearSearchPage(stringResource(WearR.string.wear_template_search), "profile-templates", route.query, ::back) {
-                                        navigator.submitTemplateChoiceSearch(route, it)
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, route)
+                                        WearSearchPage(stringResource(WearR.string.wear_template_search), "profile-templates", route.query, ::back) {
+                                            submission.submit(WearRoute.AppProfileTemplateResults(route.uid, route.packageName, it.trim()), it)
+                                        }
                                     }
                                 }
                                 entry<WearRoute.AppProfileTemplateResults> { route ->
@@ -704,10 +742,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         route.uid,
                                         route.packageName,
                                         onBack = { if (navigator.top == route) back() },
+                                        onViewTemplate = { if (navigator.top == route) open(WearRoute.TemplateEditor(it, true, false)) },
                                         templateViewModel = templateViewModel,
                                         isPageLoading = templateLoading.loading,
                                         isManualRefreshing = templateLoading.refreshing,
-                                        onOpenPanel = { open(WearRoute.Operations(WearOperationsPage.TemplateChoice)) },
+                                        onOpenPanel = null,
+                                        onEditSearch = { open(WearRoute.AppProfileTemplateSearch(route.uid, route.packageName, route.query)) },
                                         query = route.query,
                                         onSaved = { navigator.finishTemplateChoice(route) },
                                     )
@@ -717,7 +757,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         route.uid,
                                         route.packageName,
                                         superuser.appGroupList.firstOrNull {
-                                            it.uid == route.uid && it.primaryPackageName == route.packageName
+                                            it.uid == route.uid && it.profileKey == route.packageName
                                         }?.mainApp?.label ?: route.packageName,
                                         onBack = ::back,
                                         templates = templates,
@@ -734,19 +774,22 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     WearSuperUserPanel(superuser, ::back, superUserViewModel::dispatch)
                                 }
                                 entry<WearRoute.AppSearch> {
-                                    WearSearchPage(stringResource(R.string.search_apps), "apps", superuser.search, ::back, onAdvanced = { open(WearRoute.AppFilter) }) {
-                                        navigator.submitSearch(WearRoute.AppSearchResults, it) { query ->
-                                            superUserViewModel.dispatch(SuperUserUiAction.Search(query))
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.AppSearch)
+                                        WearSearchPage(stringResource(R.string.search_apps), "apps", superuser.search, ::back, onAdvanced = { open(WearRoute.AppFilter) }) {
+                                            submission.submit(WearRoute.AppSearchResults, it) { query ->
+                                                superUserViewModel.dispatch(SuperUserUiAction.Search(query))
+                                            }
                                         }
                                     }
                                 }
-                                entry<WearRoute.AppSearchResults> {
+                                entry<WearRoute.AppSearchResults>(clazzContentKey = { it.toString() }) {
                                     WearAppSearchResults(
                                         superuser,
-                                        superuserError,
                                         onEdit = appSearchInput,
                                         onAppClick = { uid, packageName -> open(WearRoute.App(uid, packageName)) },
                                         onBack = ::back,
+                                        onRetry = { superUserViewModel.dispatch(SuperUserUiAction.Refresh) },
                                     )
                                 }
                                 entry<WearRoute.HomeVersionInfo> { WearHomeVersionInfoPage(home, ::back) }
@@ -789,13 +832,16 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     WearLogEntryPage(logs.entries.firstOrNull { it.key == route.key }, ::back)
                                 }
                                 entry<WearRoute.LogSearch> {
-                                    WearSearchPage(stringResource(R.string.sulog_search_placeholder), "sulog", logs.searchText, ::back, onAdvanced = { open(WearRoute.LogOptions) }) {
-                                        navigator.submitSearch(WearRoute.LogSearchResults, it) { query ->
-                                            sulogViewModel.dispatch(SulogUiAction.Search(query))
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.LogSearch)
+                                        WearSearchPage(stringResource(R.string.sulog_search_placeholder), "sulog", logs.searchText, ::back, onAdvanced = { open(WearRoute.LogOptions) }) {
+                                            submission.submit(WearRoute.LogSearchResults, it) { query ->
+                                                sulogViewModel.dispatch(SulogUiAction.Search(query))
+                                            }
                                         }
                                     }
                                 }
-                                entry<WearRoute.LogSearchResults> {
+                                entry<WearRoute.LogSearchResults>(clazzContentKey = { it.toString() }) {
                                     WearLogsPage(
                                         state = logs,
                                         loading = sulogViewModel.loading.collectAsStateWithLifecycle().value,
@@ -806,8 +852,6 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         },
                                         onEntry = { open(WearRoute.LogEntry(it.key)) },
                                         onEditSearch = logSearchInput,
-                                        onOpenPanel = { open(WearRoute.Operations(WearOperationsPage.Logs)) },
-                                        hasOperationsPanel = true,
                                         error = logError,
                                     )
                                 }
@@ -841,18 +885,9 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         colorDraft ?: remember(seed) { seed.toWearColorHsv() },
                                         settings,
                                         onHsvChange = { colorDraft = it },
-                                        onEditHex = { if (navigator.top == WearRoute.CustomColor) open(WearRoute.ColorHex(it)) },
                                         onAction = dispatchSettings,
                                         onBack = ::back,
                                     )
-                                }
-                                entry<WearRoute.ColorHex> { route ->
-                                    WearColorHexPage(route.initial) {
-                                        if (navigator.top == route) {
-                                            colorDraft = it
-                                            back()
-                                        }
-                                    }
                                 }
                                 entry<WearRoute.Color> {
                                     val seed = wearThemeSeedColor(themeConfig)
@@ -863,33 +898,39 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                 }
                                 entry<WearRoute.Templates> {
                                     WearTemplatePage(
-                                        templates.copy(isLoading = templateLoading.loading, isRefreshing = false),
+                                        templates.copy(isLoading = templateLoading.loading, isRefreshing = templateLoading.refreshing),
                                         ::back,
                                         { open(WearRoute.Operations(WearOperationsPage.Templates)) },
                                         { id, readOnly, creation -> open(WearRoute.TemplateEditor(id, readOnly, creation)) },
                                         { templateViewModel.dispatch(TemplateUiAction.Delete(it)) },
+                                        onRetry = templateLoading::refresh,
                                     )
                                 }
                                 entry<WearRoute.TemplateSearch> {
-                                    WearSearchPage(stringResource(WearR.string.wear_template_search), "profile-templates", templates.search, ::back) {
-                                        navigator.submitTemplateSearch(it) { query -> templateViewModel.dispatch(TemplateUiAction.Search(query)) }
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.TemplateSearch)
+                                        WearSearchPage(stringResource(WearR.string.wear_template_search), "profile-templates", templates.search, ::back) {
+                                            submission.submit(WearRoute.TemplateSearchResults, it) { query -> templateViewModel.dispatch(TemplateUiAction.Search(query)) }
+                                        }
                                     }
                                 }
-                                entry<WearRoute.TemplateSearchResults> {
+                                entry<WearRoute.TemplateSearchResults>(clazzContentKey = { it.toString() }) {
                                     WearTemplatePage(
-                                        templates.copy(isLoading = templateLoading.loading, isRefreshing = false),
+                                        templates.copy(isLoading = templateLoading.loading, isRefreshing = templateLoading.refreshing),
                                         ::back,
-                                        { open(WearRoute.Operations(WearOperationsPage.Templates)) },
+                                        null,
                                         { id, readOnly, creation -> open(WearRoute.TemplateEditor(id, readOnly, creation)) },
                                         { templateViewModel.dispatch(TemplateUiAction.Delete(it)) },
+                                        onRetry = templateLoading::refresh,
                                         searchResults = true,
+                                        onEditSearch = { open(WearRoute.TemplateSearch) },
                                     )
                                 }
                                 entry<WearRoute.TemplateEditor> { route ->
                                     WearTemplateEditor(route.id, route.readOnly, route.creation, { templateBack = it }, { navigator.back() })
                                 }
                                 entry<WearRoute.SuSFS> {
-                                    WearSuSFSPage(::back) { open(WearRoute.Reboot) }
+                                    WearSuSFSPage(::back)
                                 }
                                 entry<WearRoute.DynamicManager>(metadata = DynamicManagerTransitions) {
                                     WearDynamicManagerPage(dynamicManager, ::back, ::open) {
@@ -897,7 +938,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     }
                                 }
                                 entry<WearRoute.DynamicManagerManual>(metadata = DynamicManagerTransitions) {
-                                    WearDynamicManagerManualPage(dynamicManager, signatureSize, signatureHash, ::back, ::open) { size, hash ->
+                                    WearDynamicManagerManualPage(dynamicManager, ::back) { size, hash ->
                                         dynamicManagerViewModel.dispatch(DynamicManagerUiAction.SetManual(size, hash))
                                     }
                                 }
@@ -906,23 +947,17 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         dynamicManagerViewModel.dispatch(DynamicManagerUiAction.SelectApp(it))
                                     }
                                 }
-                                entry<WearRoute.DynamicManagerSize>(metadata = DynamicManagerTransitions) {
-                                    WearTextInputPage(stringResource(R.string.signature_size), signatureSize) {
-                                        signatureSize = it
-                                        back()
-                                    }
-                                }
-                                entry<WearRoute.DynamicManagerHash>(metadata = DynamicManagerTransitions) {
-                                    WearTextInputPage(stringResource(R.string.signature_hash), signatureHash) {
-                                        signatureHash = it
-                                        back()
-                                    }
-                                }
                                 entry<WearRoute.DynamicManagerSearch>(metadata = DynamicManagerTransitions) {
-                                    WearSearchPage(stringResource(R.string.search_apps), "dynamic-manager", dynamicManager.search, ::back) {
-                                        dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Search(it))
-                                        back()
-                                        if (navigator.top == WearRoute.Operations(WearOperationsPage.DynamicManagerApps)) back()
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.DynamicManagerSearch)
+                                        WearSearchPage(stringResource(R.string.search_apps), "dynamic-manager", dynamicManager.search, ::back) {
+                                            submission.submit(WearRoute.DynamicManagerSearchResults, it) { query -> dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Search(query)) }
+                                        }
+                                    }
+                                }
+                                entry<WearRoute.DynamicManagerSearchResults>(clazzContentKey = { it.toString() }, metadata = DynamicManagerTransitions) {
+                                    WearDynamicManagerAppsPage(dynamicManager, ::back, { open(WearRoute.Operations(WearOperationsPage.DynamicManagerApps)) }, { dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Retry) }, { dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Clear) }) {
+                                        dynamicManagerViewModel.dispatch(DynamicManagerUiAction.SelectApp(it))
                                     }
                                 }
                                 entry<WearRoute.AddUmount> { WearAddUmountPage(::back, umountViewModel) }
@@ -930,14 +965,16 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                     WearUmountPage(umountViewModel, ::back, { open(WearRoute.Operations(WearOperationsPage.Umount)) })
                                 }
                                 entry<WearRoute.UmountSearch> {
-                                    val query = navigator.backStack.filterIsInstance<WearRoute.UmountSearchResults>().lastOrNull()?.query.orEmpty()
-                                    WearSearchPage(stringResource(WearR.string.wear_search_umount_paths), "umount", query, ::back) { input ->
-                                        back()
-                                        if (input.isNotBlank()) open(WearRoute.UmountSearchResults(input.trim()))
+                                    key(navigator.searchInputVisit) {
+                                        val submission = rememberWearSearchSubmission(navigator, WearRoute.UmountSearch)
+                                        val query = navigator.backStack.filterIsInstance<WearRoute.UmountSearchResults>().lastOrNull()?.query.orEmpty()
+                                        WearSearchPage(stringResource(WearR.string.wear_search_umount_paths), "umount", query, ::back) { input ->
+                                            submission.submit(WearRoute.UmountSearchResults(input.trim()), input)
+                                        }
                                     }
                                 }
                                 entry<WearRoute.UmountSearchResults> { route ->
-                                    WearUmountPage(umountViewModel, ::back, { open(WearRoute.Operations(WearOperationsPage.Umount)) }, route.query)
+                                    WearUmountPage(umountViewModel, ::back, null, route.query, onEditSearch = { open(WearRoute.UmountSearch) })
                                 }
                                 entry<WearRoute.Uninstall> {
                                     WearUninstallPage(::back) { restore -> open(WearRoute.UninstallFlash(restore)) }
@@ -990,7 +1027,11 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                 entry<WearRoute.Browser> { route ->
                                     WearBrowserPage(
                                         route.url,
-                                        onBack = ::back,
+                                        onBack = { if (navigator.top == route) navigator.back() },
+                                        onBackChanged = { handler ->
+                                            if (handler != null) browserBack = route to handler
+                                            if (handler == null && browserBack?.first == route) browserBack = null
+                                        },
                                         onOpened = { linkViewModel.webViewOpened(route.url) },
                                         onUnavailable = {
                                             linkViewModel.navigateWithinLink { back() }
@@ -1001,8 +1042,7 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                             },
                             pageContent = { key, content ->
                                 val route = key as WearRoute
-                                val menu = navigator.operationsFor(route)
-                                val operationsPage = menu?.page ?: when (route) {
+                                val pageOperations = when (route) {
                                     WearRoute.Main -> when (mainTitle) {
                                         R.string.superuser -> WearOperationsPage.SuperUser
                                         R.string.module -> WearOperationsPage.Modules
@@ -1010,26 +1050,33 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                         else -> null
                                     }
 
-                                    WearRoute.Logs, WearRoute.LogSearchResults -> WearOperationsPage.Logs
+                                    WearRoute.Logs -> WearOperationsPage.Logs
 
-                                    WearRoute.Umount, is WearRoute.UmountSearchResults -> WearOperationsPage.Umount
+                                    WearRoute.Umount -> WearOperationsPage.Umount
 
-                                    WearRoute.ModuleRepo, WearRoute.ModuleRepoSearchResults -> WearOperationsPage.Repository
+                                    WearRoute.ModuleRepo -> WearOperationsPage.Repository
 
-                                    WearRoute.DynamicManagerApps -> WearOperationsPage.DynamicManagerApps
+                                    WearRoute.DynamicManagerApps, WearRoute.DynamicManagerSearchResults -> WearOperationsPage.DynamicManagerApps
 
-                                    WearRoute.Templates, WearRoute.TemplateSearchResults -> WearOperationsPage.Templates
+                                    WearRoute.Templates -> WearOperationsPage.Templates
 
-                                    is WearRoute.AppProfileTemplateChoice, is WearRoute.AppProfileTemplateResults -> WearOperationsPage.TemplateChoice
+                                    is WearRoute.AppProfileTemplateChoice -> WearOperationsPage.TemplateChoice
 
                                     else -> null
                                 }
+                                val menu = pageOperations?.let { navigator.operationsFor(route) }
+                                val operationsPage = menu?.page ?: pageOperations
                                 // An animation callback may only close the menu that scheduled it.
                                 val closeMenu: () -> Unit = { if (menu != null && navigator.top == menu) back() }
                                 WearOperationsHost(
                                     menuKey = operationsPage,
                                     menuOpen = menu != null,
                                     menuActive = menu != null && navigator.top == menu,
+                                    // Only the main pager shares its reveal with the title hint.
+                                    pullState = mainPanelPull.takeIf { route == WearRoute.Main },
+                                    hintRegistry = hintRegistry.takeUnless { route == WearRoute.Main },
+                                    hintKey = route,
+                                    hintActive = route == navigator.contentTop && home.systemStatus.isFullFeatured,
                                     menuContent = { onClosing ->
                                         if (operationsPage != null) {
                                             WearOperationsPanel(
@@ -1043,16 +1090,15 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                                 } else {
                                                     {
                                                         when (operationsPage) {
-                                                            WearOperationsPage.Home, WearOperationsPage.Templates -> Unit
+                                                            WearOperationsPage.Home, WearOperationsPage.Templates, WearOperationsPage.SuSFS, WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd,
+                                                            WearOperationsPage.SuSFSUidFilter,
+                                                            -> Unit
 
                                                             WearOperationsPage.DynamicManagerApps -> dynamicManagerViewModel.dispatch(DynamicManagerUiAction.Refresh)
 
                                                             WearOperationsPage.SuperUser -> superUserViewModel.dispatch(SuperUserUiAction.Refresh)
 
-                                                            WearOperationsPage.Modules -> {
-                                                                moduleError = null
-                                                                moduleViewModel.dispatch(ModuleUiAction.Refresh(manual = true))
-                                                            }
+                                                            WearOperationsPage.Modules -> moduleViewModel.dispatch(ModuleUiAction.Refresh(manual = true))
 
                                                             WearOperationsPage.Logs -> {
                                                                 logError = null
@@ -1068,14 +1114,24 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                                                     }
                                                 },
                                                 isRefreshing = when (operationsPage) {
-                                                    WearOperationsPage.Templates -> false
+                                                    WearOperationsPage.Templates, WearOperationsPage.SuSFS, WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd,
+                                                    WearOperationsPage.SuSFSUidFilter,
+                                                    -> false
+
                                                     WearOperationsPage.DynamicManagerApps -> dynamicManager.isLoading || dynamicManager.isRefreshing || dynamicManager.isSubmitting
+
                                                     WearOperationsPage.TemplateChoice -> templateLoading.loading || templateLoading.refreshing
+
                                                     WearOperationsPage.Home -> home.isRefreshing
+
                                                     WearOperationsPage.SuperUser -> superuser.isRefreshing
+
                                                     WearOperationsPage.Modules -> modules.isRefreshing
+
                                                     WearOperationsPage.Logs -> sulogViewModel.loading.collectAsStateWithLifecycle().value != SulogLoading.NONE || logs.isLoading || logs.isRefreshing || logs.isEnabling
+
                                                     WearOperationsPage.Repository -> repositoryPageLoading || catalog.isRefreshing
+
                                                     WearOperationsPage.Umount -> umount.isLoading || umount.isRefreshing
                                                 },
                                                 onSearch = {
@@ -1086,14 +1142,13 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
 
                                                         WearOperationsPage.Logs -> logSearchInput()
 
-                                                        WearOperationsPage.Home -> Unit
+                                                        WearOperationsPage.Home, WearOperationsPage.SuSFS, WearOperationsPage.SuSFSSection, WearOperationsPage.SuSFSAdd,
+                                                        WearOperationsPage.SuSFSUidFilter,
+                                                        -> Unit
 
                                                         WearOperationsPage.TemplateChoice -> {
                                                             if (route is WearRoute.AppProfileTemplateChoice) {
                                                                 open(WearRoute.AppProfileTemplateSearch(route.uid, route.packageName))
-                                                            }
-                                                            if (route is WearRoute.AppProfileTemplateResults) {
-                                                                open(WearRoute.AppProfileTemplateSearch(route.uid, route.packageName, route.query))
                                                             }
                                                         }
 
@@ -1123,7 +1178,12 @@ fun WearManagerScreen(intentChannel: ReceiveChannel<Intent>) {
                         ),
                     )
                 }
-                WearOperationsBackHandler(operationsOnTop) { back() }
+                WearOperationsBackHandler(operationsOnTop, blockRightSwipe = true) { back() }
+                WearOperationsHintOverlay(
+                    mainHintAmount,
+                    if (navigator.contentTop == WearRoute.Main) mainPanelPull.floatValue else activeHint?.pull?.floatValue ?: 0f,
+                    activeHint?.state?.title ?: mainTitleText,
+                )
                 WearLinkHost(linkViewModel, showLinkLoading) { url ->
                     linkViewModel.navigateWithinLink { open(WearRoute.Browser(url)) }
                 }
@@ -1215,9 +1275,6 @@ private fun WearMainPages(
     moduleIcons: Map<String, CatalogModule>,
     settings: SettingsUiState,
     preferences: WearPreferences,
-    homeError: String?,
-    superuserError: String?,
-    moduleError: String?,
     onHome: (HomeUiAction) -> Unit,
     onSuperUser: (SuperUserUiAction) -> Unit,
     onModule: (ModuleUiAction) -> Unit,
@@ -1225,10 +1282,11 @@ private fun WearMainPages(
     onOpen: (WearRoute) -> Unit,
     onInstall: () -> Unit,
     onTitleChange: (Int) -> Unit,
+    hintTarget: MutableFloatState,
     onWebUi: (InstalledModule) -> Unit,
 ) {
     val activity = LocalActivity.current
-    if (!home.isInitialDataLoaded && homeError == null) {
+    if (!home.isInitialDataLoaded) {
         WearLoadingScreen()
         return
     }
@@ -1252,7 +1310,7 @@ private fun WearMainPages(
                 else -> R.string.home
             },
         )
-        if (pages.getOrNull(pagerState.currentPage) == HOME) onHome(HomeUiAction.Refresh(showIndicator = false))
+        if (pages.getOrNull(pagerState.currentPage) == HOME) onHome(HomeUiAction.AwaitInitialData)
     }
     // ViewModel gates preserve loaded lists and queries when returning to a page.
     LaunchedEffect(pagerState.currentPage, home.isInitialDataLoaded, home.systemStatus.isFullFeatured) {
@@ -1266,6 +1324,35 @@ private fun WearMainPages(
     val appListState = rememberTransformingLazyColumnState()
     val moduleListState = rememberTransformingLazyColumnState()
     val settingsListState = rememberTransformingLazyColumnState()
+    val listStates = remember(homeListState, appListState, moduleListState, settingsListState) {
+        listOf(homeListState, appListState, moduleListState, settingsListState)
+    }
+    val topTolerance = with(LocalDensity.current) { 2.dp.roundToPx() }
+    val pagesAtTop by remember(listStates, topTolerance) {
+        derivedStateOf {
+            listStates.map { it.layoutInfo.totalItemsCount == 0 || it.isAtWearListStart(topTolerance) }
+        }
+    }
+    // Interpolate the title hint between the pages being swiped, so leaving a page with an
+    // operations menu fades and lifts it away instead of dropping it in one frame.
+    val target = run {
+        fun hasPanel(page: Int?): Boolean = when (page) {
+            HOME -> home.systemStatus.isRootAvailable
+            SUPERUSER, MODULES -> true
+            else -> false
+        }
+        // Use the continuous page position (index + offset). Offsets alone are ambiguous around the
+        // -0.5/+0.5 wrap, which made the hint fade out and flicker back mid-swipe.
+        val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+            .coerceIn(0f, pages.lastIndex.toFloat())
+        val left = floor(position).toInt().coerceIn(0, pages.lastIndex)
+        val right = ceil(position).toInt().coerceIn(0, pages.lastIndex)
+        val blend = (position - left).coerceIn(0f, 1f)
+        val start = if (hasPanel(pages.getOrNull(left)) && pagesAtTop[pages[left]]) 1f else 0f
+        val end = if (hasPanel(pages.getOrNull(right)) && pagesAtTop[pages[right]]) 1f else 0f
+        start + (end - start) * blend
+    }
+    SideEffect { hintTarget.floatValue = target }
     WearSwipeToDismissBox(onDismissed = { activity?.finish() }) { isBackground ->
         if (!isBackground) {
             HorizontalPagerScaffold(
@@ -1288,7 +1375,6 @@ private fun WearMainPages(
                         when (pages.getOrNull(page)) {
                             HOME -> WearHomePage(
                                 home,
-                                homeError,
                                 { activity?.finish() },
                                 { onOpen(WearRoute.Operations(WearOperationsPage.Home)) },
                                 homeListState,
@@ -1301,7 +1387,7 @@ private fun WearMainPages(
 
                             SUPERUSER -> WearSuperUserPage(
                                 state = superuser,
-                                error = superuserError,
+                                onRetry = { onSuperUser(SuperUserUiAction.Refresh) },
                                 onBack = { activity?.finish() },
                                 onOpenPanel = { onOpen(WearRoute.Operations(WearOperationsPage.SuperUser)) },
                                 hasOperationsPanel = true,
@@ -1313,13 +1399,13 @@ private fun WearMainPages(
                             MODULES -> WearModulesPage(
                                 state = modules,
                                 moduleIcons = moduleIcons,
-                                error = moduleError,
                                 onOpenPanel = { onOpen(WearRoute.Operations(WearOperationsPage.Modules)) },
                                 hasOperationsPanel = true,
                                 listState = moduleListState,
                                 onModuleClick = { onOpen(WearRoute.Module(it)) },
                                 onWebUi = onWebUi,
                                 onExecute = { onOpen(WearRoute.ModuleAction(it.dirId)) },
+                                onAddShortcut = { module, type -> onOpen(WearRoute.ModuleShortcutAdd(module.id, type)) },
                             )
 
                             SETTINGS -> WearSettingsPage(

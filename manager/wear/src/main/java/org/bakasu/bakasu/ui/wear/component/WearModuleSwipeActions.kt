@@ -60,6 +60,7 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
     scrolling: Boolean,
     primary: WearIconAction,
     secondary: WearIconAction? = null,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val state = rememberRevealState()
@@ -84,11 +85,11 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
             override fun ignoreGestureStart(offset: Offset, layoutCoordinates: LayoutCoordinates) = true
         }
     }
-    fun run(action: WearIconAction) {
+    fun run(onClick: () -> Unit) {
         scope.launch {
             // Finish covering the row before navigation can dispose it or retain it offscreen.
             state.animateTo(RevealValue.Covered)
-            action.onClick()
+            onClick()
         }
     }
     SwipeToReveal(
@@ -97,7 +98,9 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
         gestureInclusion = gestureInclusion,
         primaryAction = {
             FilledIconButton(
-                onClick = { run(primary) },
+                onClick = { run(primary.onClick) },
+                onLongClick = primary.onLongClick?.let { longClick -> { run(longClick) } },
+                onLongClickLabel = primary.onLongClickLabel,
                 enabled = primary.enabled,
                 modifier = Modifier.fillMaxWidth().height(actionHeight),
                 shapes = actionShapes,
@@ -110,7 +113,9 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
         secondaryAction = secondary?.let { action ->
             {
                 FilledTonalIconButton(
-                    onClick = { run(action) },
+                    onClick = { run(action.onClick) },
+                    onLongClick = action.onLongClick?.let { longClick -> { run(longClick) } },
+                    onLongClickLabel = action.onLongClickLabel,
                     enabled = action.enabled,
                     modifier = Modifier.fillMaxWidth().height(actionHeight),
                     shapes = actionShapes,
@@ -124,7 +129,7 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
         // The row is never dragged by the component, so a full swipe cannot happen.
         onSwipePrimaryAction = {},
         // Avoid offscreen clipping of translated rows, as in the Wear 1.7 SwipeToReveal sample.
-        modifier = Modifier.transformedHeight(this, transformationSpec).graphicsLayer {
+        modifier = modifier.transformedHeight(this, transformationSpec).graphicsLayer {
             with(transformationSpec) { applyContainerTransformation(scrollProgress) }
             compositingStrategy = CompositingStrategy.ModulateAlpha
             clip = false
@@ -179,7 +184,7 @@ fun TransformingLazyColumnItemScope.WearModuleSwipeActions(
         }.semantics {
             customActions = listOfNotNull(primary, secondary).map { action ->
                 CustomAccessibilityAction(action.label) {
-                    if (action.enabled) run(action)
+                    if (action.enabled) run(action.onClick)
                     action.enabled
                 }
             }
