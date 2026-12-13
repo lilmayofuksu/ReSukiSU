@@ -690,8 +690,8 @@ static int samsung_setprocattr(const char *name, void *value, size_t size)
 // re-invokes the original selinux_inode_setxattr (which the kprobe also sits
 // on), so flag the task mid-call to run the original on re-entry.
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) || defined(KSU_COMPAT_USE_6_3_INODE_SETXAATR)
-static int __nocfi samsung_setxattr(struct mnt_idmap *idmap, struct dentry *dentry, const char *name,
-                                    const void *value, size_t size, int flags)
+static int __nocfi samsung_setxattr(struct mnt_idmap *idmap, struct dentry *dentry, const char *name, const void *value,
+                                    size_t size, int flags)
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) || defined(KSU_COMPAT_USE_5_12_INODE_SETXAATR)
 static int __nocfi samsung_setxattr(struct user_namespace *mnt_userns, struct dentry *dentry, const char *name,
                                     const void *value, size_t size, int flags)
@@ -813,8 +813,8 @@ static void hook_selinux_status_open()
     }
     orig_sel_open_handle_status = *sel_open_handle_status_slot;
 #if defined(CONFIG_KSU_SAMSUNG_RKP) && defined(__aarch64__)
-    int ret =
-        samsung_register_kprobe(&samsung_status_kprobe, (void *)orig_sel_open_handle_status, &samsung_status_registered);
+    int ret = samsung_register_kprobe(&samsung_status_kprobe, (void *)orig_sel_open_handle_status,
+                                      &samsung_status_registered);
 #else
     sel_open_handle_status_fn new_fn = my_sel_open_handle_status;
     int ret = ksu_patch_text(sel_open_handle_status_slot, &new_fn, sizeof(new_fn), KSU_PATCH_TEXT_FLUSH_DCACHE);

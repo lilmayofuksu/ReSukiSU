@@ -75,24 +75,24 @@ static bool consume_bypass(int native_nr, int compat_nr)
     return false;
 }
 
-#define DEFINE_RKP_SYSCALL(sym, hookfn, nat_nr, cmp_nr)                                                                 \
-    static long __nocfi samsung_##sym(const struct pt_regs *regs)                                                       \
-    {                                                                                                                    \
-        struct pt_regs *r = (struct pt_regs *)regs;                                                                     \
-        int nr = rkp_caller_nr(nat_nr, cmp_nr);                                                                         \
-        long ret;                                                                                                        \
-        r->syscallno = SAMSUNG_RKP_BYPASS_NR;                                                                           \
-        ret = hookfn(nr, regs);                                                                                          \
-        r->syscallno = nr;                                                                                              \
-        return ret;                                                                                                      \
-    }                                                                                                                    \
-    static int samsung_##sym##_pre(struct kprobe *probe, struct pt_regs *regs)                                          \
-    {                                                                                                                    \
-        (void)probe;                                                                                                     \
-        if (consume_bypass(nat_nr, cmp_nr))                                                                             \
-            return 0;                                                                                                    \
-        instruction_pointer_set(regs, (unsigned long)samsung_##sym);                                                    \
-        return 1;                                                                                                        \
+#define DEFINE_RKP_SYSCALL(sym, hookfn, nat_nr, cmp_nr)                                                                \
+    static long __nocfi samsung_##sym(const struct pt_regs *regs)                                                      \
+    {                                                                                                                  \
+        struct pt_regs *r = (struct pt_regs *)regs;                                                                    \
+        int nr = rkp_caller_nr(nat_nr, cmp_nr);                                                                        \
+        long ret;                                                                                                      \
+        r->syscallno = SAMSUNG_RKP_BYPASS_NR;                                                                          \
+        ret = hookfn(nr, regs);                                                                                        \
+        r->syscallno = nr;                                                                                             \
+        return ret;                                                                                                    \
+    }                                                                                                                  \
+    static int samsung_##sym##_pre(struct kprobe *probe, struct pt_regs *regs)                                         \
+    {                                                                                                                  \
+        (void)probe;                                                                                                   \
+        if (consume_bypass(nat_nr, cmp_nr))                                                                            \
+            return 0;                                                                                                  \
+        instruction_pointer_set(regs, (unsigned long)samsung_##sym);                                                   \
+        return 1;                                                                                                      \
     }
 
 DEFINE_RKP_SYSCALL(execve, ksu_hook_execve, __NR_execve, RKP_COMPAT_NR(execve))
@@ -101,14 +101,22 @@ DEFINE_RKP_SYSCALL(newfstatat, ksu_hook_newfstatat, __NR_newfstatat, RKP_COMPAT_
 DEFINE_RKP_SYSCALL(faccessat, ksu_hook_faccessat, __NR_faccessat, RKP_COMPAT_NR(faccessat))
 
 static struct samsung_rkp_hook rkp_hooks[] = {
-    { .native_nr = __NR_execve, .compat_nr = RKP_COMPAT_NR(execve),
-      .trampoline = samsung_execve, .pre = samsung_execve_pre },
-    { .native_nr = __NR_execveat, .compat_nr = RKP_COMPAT_NR(execveat),
-      .trampoline = samsung_execveat, .pre = samsung_execveat_pre },
-    { .native_nr = __NR_newfstatat, .compat_nr = RKP_COMPAT_NR(fstatat64),
-      .trampoline = samsung_newfstatat, .pre = samsung_newfstatat_pre },
-    { .native_nr = __NR_faccessat, .compat_nr = RKP_COMPAT_NR(faccessat),
-      .trampoline = samsung_faccessat, .pre = samsung_faccessat_pre },
+    { .native_nr = __NR_execve,
+      .compat_nr = RKP_COMPAT_NR(execve),
+      .trampoline = samsung_execve,
+      .pre = samsung_execve_pre },
+    { .native_nr = __NR_execveat,
+      .compat_nr = RKP_COMPAT_NR(execveat),
+      .trampoline = samsung_execveat,
+      .pre = samsung_execveat_pre },
+    { .native_nr = __NR_newfstatat,
+      .compat_nr = RKP_COMPAT_NR(fstatat64),
+      .trampoline = samsung_newfstatat,
+      .pre = samsung_newfstatat_pre },
+    { .native_nr = __NR_faccessat,
+      .compat_nr = RKP_COMPAT_NR(faccessat),
+      .trampoline = samsung_faccessat,
+      .pre = samsung_faccessat_pre },
 };
 
 // setresuid needs the post-transition uid, so it uses a kretprobe rather than a
